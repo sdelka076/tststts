@@ -56,6 +56,7 @@ add_library(${PROJECT_NAME} SHARED
         game/PopupCatalogsAndCanvas.cpp
         game/PopupsProgressionAndShop.cpp
         game/PopupsSocialAndModes.cpp
+        game/PopupsGatcha.cpp
         battle/OriginalBattleAssets.cpp
         battle/OriginalTileMapRenderer.cpp
         battle/BattleSceneCamera.cpp

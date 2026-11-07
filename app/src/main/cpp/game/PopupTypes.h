@@ -23,6 +23,7 @@ enum class PopupKind : std::uint8_t {
     LegendaryTrophiesInfo,
     Shop,
     BrawlBoxInfo,
+    GatchaDrop,
     PurchaseConfirmation,
     CreatorCode,
     BrawlPass,

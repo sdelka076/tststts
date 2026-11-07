@@ -1240,11 +1240,16 @@ bool HomePage::routePopupButton(std::string_view path) {
     if (ends("/button_trophy_road")) { requestPopup(PopupKind::TrophyRoad); return true; }
 
     // --- Currency cluster ----------------------------------------------------
-    if (ends("/header_gem_resource/button_gems") || ends("/button_gems")) {
+    // Tapping Coins / Gems opens the resource offer of the shop; buying it lands
+    // on the GatchaDrop screen with the coin / gem drop animation (see
+    // PopupKind::GatchaDrop in the shop).
+    if (ends("/header_gem_resource/button_gems") || ends("/button_gems") ||
+        ends("/header_gem_resource")) {
         popupSink_(PopupRequest(PopupKind::Shop, {}, {}, 3));
         return true;
     }
-    if (ends("/header_craft_resource/button_coins") || ends("/button_coins")) {
+    if (ends("/header_craft_resource/button_coins") || ends("/button_coins") ||
+        ends("/header_craft_resource")) {
         popupSink_(PopupRequest(PopupKind::Shop, {}, {}, 3));
         return true;
     }

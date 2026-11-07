@@ -482,6 +482,21 @@ int PopupAccountState::heroLevelFor(std::string_view hero) const {
     return it == heroPowerLevels.end() ? 10 : std::clamp(it->second, 1, 10);
 }
 
+int PopupAccountState::gatchaBoxCount() const {
+    int count = 0;
+    for (const auto& offer : shopOffers) {
+        if (offer.cardExport.find("box") != std::string::npos) ++count;
+    }
+    return count;
+}
+
+const ShopOfferItem* PopupAccountState::offerById(std::string_view id) const {
+    for (const auto& offer : shopOffers) {
+        if (offer.id == id) return &offer;
+    }
+    return nullptr;
+}
+
 std::string PopupAccountState::gadgetFor(std::string_view hero) const {
     const auto it = equippedGadget.find(std::string(hero));
     if (it != equippedGadget.end()) return it->second;

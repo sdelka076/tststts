@@ -228,6 +228,7 @@ public:
     int xpMax = 1000;
     int gold = 5000;
     int diamonds = 360;
+    int powerPoints = 240;
     int starPoints = 4500;
     int victories3v3 = 1284;
     int victoriesSolo = 412;
@@ -271,6 +272,9 @@ public:
     std::unordered_set<std::string> purchasedOffers;
     std::unordered_set<int> claimedInbox;
 
+    std::unordered_set<std::string> inventoryHeroes;
+    std::unordered_set<std::string> unlockedSkins;
+    std::unordered_set<std::string> unlockedEmotes;
     std::unordered_map<std::string, int> heroPowerLevels;
     std::unordered_map<std::string, std::string> equippedGadget;
     std::unordered_map<std::string, std::string> equippedStarPower;
@@ -290,6 +294,9 @@ public:
     std::string starPowerFor(std::string_view hero) const;
     void recordBattle(const LogicClientAvatar& avatar, const EventCatalog& events,
                       std::string_view modeName, const EventLocation& location);
+    // Gatcha boxes that the shop can open: offers whose card is a box.
+    int gatchaBoxCount() const;
+    const ShopOfferItem* offerById(std::string_view id) const;
 };
 
 struct PopupContext {
@@ -457,6 +464,7 @@ private:
 std::unique_ptr<TitanPopup> createGenericDialogPopup(std::string title, std::string body,
                                                      std::string okLabel,
                                                      std::function<void()> onConfirm = {});
+std::unique_ptr<TitanPopup> createGatchaDropPopup(std::string offerId);
 std::unique_ptr<TitanPopup> createProgressionOrShopPopup(const PopupRequest& request);
 std::unique_ptr<TitanPopup> createSocialOrModePopup(const PopupRequest& request);
 

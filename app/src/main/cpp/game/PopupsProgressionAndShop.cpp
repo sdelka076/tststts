@@ -171,15 +171,6 @@ public:
                 return manager.open({PopupKind::PlayerNameColorSelect}, ctx);
             }
         }
-        if (activeTab_ == 0) {
-            const int hitIdx = scrollEntryAt(x, y);
-            if (hitIdx >= 0 && hitIdx < static_cast<int>(scrollEntries_.size())) {
-                const std::string& heroName = scrollEntries_[static_cast<std::size_t>(hitIdx)].payload;
-                if (!heroName.empty()) {
-                    return manager.open({PopupKind::HeroStatDetails, heroName}, ctx);
-                }
-            }
-        }
         return false;
     }
 
@@ -250,42 +241,24 @@ private:
         if (activeTab_ == 0) {
             populateStats(popupFindClip(profRoot, "profile_stats"), ctx);
 
-            const auto areaBox = popupBounds(*profRoot, profilePanel_->matrix(), "/scroll_area");
+            // The original profile is a stats card only. Titan has no brawler
+            // grid in this popup (that lives on the brawler list page), so the
+            // authored `scroll_area` placeholder is never repopulated.
             popupHide(profRoot, {"scroll_area"});
-            if (areaBox[2] > areaBox[0] && areaBox[3] > areaBox[1]) {
-                const auto& heroes = ctx.avatar.heroCatalog().heroes();
-                const float areaW = areaBox[2] - areaBox[0];
-                const int cols = 2;
-                const float colW = areaW / static_cast<float>(cols);
-                float rowH = 128.0f;
-                for (std::size_t i = 0; i < heroes.size(); ++i) {
-                    const auto& h = heroes[i];
-                    std::string rootId;
-                    GUIContainer* card = canvas.add(ctx.ui, "brawler_list", 1, 0.0f, 0.0f, 2,
-                                                    error, &scrollViewport_, &rootId);
-                    if (!card || !card->movieClip()) continue;
-                    MovieClip* cmc = card->movieClip();
-                    popupHide(cmc, {"locked", "new_hero_txt", "power_level_max", "notification"});
-                    popupSetText(cmc, "name_txt", popupLoc(h.tid, h.name), true);
-                    popupSetText(cmc, "level_txt", std::to_string(acc.heroLevelFor(h.name)), true);
-                    popupSetText(cmc, "score_container/progress_txt", "550", true);
-                    popupSetText(cmc, "upgrade_bar/progress_txt", "MAX", true);
-                    popupReplaceIcon(*cmc, "image_ph", ctx.ui, h.icon);
-
-                    const auto cb = popupBounds(*cmc);
-                    const float cw = std::max(1.0f, cb[2] - cb[0]);
-                    const float ch = std::max(1.0f, cb[3] - cb[1]);
-                    const float s = std::min(0.68f, (colW - 10.0f) / cw);
-                    rowH = ch * s + 10.0f;
-                    const float x = areaBox[0] + static_cast<float>(i % cols) * colW +
-                        (colW - cw * s) * 0.5f - cb[0] * s;
-                    const float y = areaBox[1] + 6.0f + static_cast<float>(i / cols) * rowH - cb[1] * s;
-                    card->setMatrix({s, 0.0f, 0.0f, s, x, y});
-                    canvas.buttonAnimations.setRootMatrix(rootId, card->matrix());
-                    scrollEntries_.push_back({card, rootId, h.name, static_cast<int>(i), x, y});
-                }
-                const float totalRows = std::ceil(static_cast<float>(heroes.size()) / static_cast<float>(cols));
-                setupScroll(ScrollAxis::Vertical, areaBox, totalRows * rowH + 16.0f);
+            // With the grid gone the panel would keep its authored height and
+            // leave a gap; re-centre the stats card in the free area instead.
+            const auto statsBox = popupBounds(*profRoot, profilePanel_->matrix(), "/profile_stats");
+            const auto panelBox = popupBounds(*profRoot, profilePanel_->matrix());
+            if (statsBox[3] > statsBox[1] && panelBox[3] > panelBox[1]) {
+                const float topMargin = 58.0f;
+                const float bottomMargin = 18.0f;
+                const float free = static_cast<float>(ctx.stage.logicalHeight()) -
+                    topMargin - bottomMargin;
+                const float statsHeight = statsBox[3] - statsBox[1];
+                const float offset = (free - statsHeight) * 0.5f + topMargin - statsBox[1];
+                auto m = profilePanel_->matrix();
+                m[5] += std::max(0.0f, offset);
+                canvas.setContainerMatrix(profilePanel_, m);
             }
         } else {
             popupHide(profRoot, {"profile_stats", "scroll_area"});
@@ -1170,6 +1143,8 @@ private:
 
 class BrawlBoxInfoPopup final : public TitanPopup {
 public:
+    explicit BrawlBoxInfoPopup(std::string offerId = {}) : offerId_(std::move(offerId)) {}
+
     bool isFullScreen() const override { return false; }
 
     bool enter(PopupManager&, const PopupContext& ctx, std::string& error) override {
@@ -1188,12 +1163,33 @@ public:
             "Mythic Brawler: 0.2496%\n"
             "Legendary Brawler: 0.1104%\n"
             "Gadget: 2.0000%   |   Star Power: 1.0000%", false, true);
+        popupSetText(root, "popup/title2_txt",
+            popupLoc("TID_BRAWLBOX_INFO_READY", "Tap READY to open the box"));
+        popupSetText(root, "popup/close_button/txt",
+            popupLoc("TID_GATCHA_OPEN", "OPEN"), true);
         return true;
     }
 
-    bool onTap(PopupManager&, const PopupContext&, float, float) override { return false; }
+    bool onTap(PopupManager& manager, const PopupContext& ctx, float x, float y) override {
+        if (!panel_) return false;
+        // `close_button` is the authored confirm button of this page. Box offers
+        // continue into the GatchaDrop screen (HomeScreen::performGatcha).
+        if (canvas.hit(panel_, "popup/close_button", x, y)) {
+            const std::string offerId = offerId_;
+            manager.pop(&ctx);
+            if (!offerId.empty()) return manager.open({PopupKind::GatchaDrop, offerId}, ctx);
+            return true;
+        }
+        if (canvas.hit(panel_, "popup/back_button", x, y) ||
+            canvas.hit(panel_, "popup/child_0", x, y)) {
+            manager.pop(&ctx);
+            return true;
+        }
+        return false;
+    }
 
 private:
+    std::string offerId_;
     GUIContainer* panel_ = nullptr;
 };
 
@@ -1243,9 +1239,12 @@ public:
             acc.diamonds += offer.rewardGems;
             if (offer.rewardGems == 0) acc.purchasedOffers.insert(offer.id);
             ++acc.revision;
+            // Purchased offers open the original GatchaDrop screen: the box
+            // appears and every drop is animated, exactly like
+            // HomeScreen::performGatcha(boxIndex).
+            const std::string offerId = offer.id;
             manager.pop(&ctx);
-            return manager.pushGenericDialog(ctx, "OFFER CLAIMED!",
-                offer.title + " unlocked!");
+            return manager.open({PopupKind::GatchaDrop, offerId}, ctx);
         }
         return false;
     }
@@ -1317,7 +1316,9 @@ public:
         if (offerIdx >= 0 && offerIdx < static_cast<int>(acc.shopOffers.size())) {
             const auto& offer = acc.shopOffers[static_cast<std::size_t>(offerIdx)];
             if (acc.purchasedOffers.contains(offer.id)) {
-                return manager.open({PopupKind::BrawlBoxInfo}, ctx);
+                // Repeated boxes (Big/Mega Box after the first purchase) go
+                // straight to the drop screen, like the original shop.
+                return manager.open({PopupKind::GatchaDrop, offer.id}, ctx);
             }
             return manager.open({PopupKind::PurchaseConfirmation, {}, {}, offerIdx}, ctx);
         }
@@ -1332,7 +1333,7 @@ private:
             {"bottom_hud/button_shortcut_1", popupLoc("TID_SHOP_SHORTCUT_1", "OFFERS")},
             {"bottom_hud/button_shortcut_2", popupLoc("TID_SHOP_SHORTCUT_2", "DAILY DEALS")},
             {"bottom_hud/button_shortcut_3", popupLoc("TID_SHOP_SHORTCUT_3", "SKINS")},
-            {"bottom_hud/button_shortcut_4", popupLoc("TID_SHOP_SHORTCUT_5", "RESOURCES")}
+            {"bottom_hud/button_shortcut_4", popupLoc("TID_SHOP_SHORTCUT_5", "BOXES")}
         }};
         for (int i = 0; i < 4; ++i) {
             if (MovieClip* btn = popupFindClip(root, labels[static_cast<std::size_t>(i)].first)) {
@@ -1510,7 +1511,9 @@ std::unique_ptr<TitanPopup> createProgressionOrShopPopup(const PopupRequest& req
         case PopupKind::Shop:
             return std::make_unique<ShopPopup>(request.intParam);
         case PopupKind::BrawlBoxInfo:
-            return std::make_unique<BrawlBoxInfoPopup>();
+            return std::make_unique<BrawlBoxInfoPopup>(request.primaryParam);
+        case PopupKind::GatchaDrop:
+            return createGatchaDropPopup(request.primaryParam);
         case PopupKind::PurchaseConfirmation:
             return std::make_unique<PurchaseOfferPopup>(request.intParam);
         default:
