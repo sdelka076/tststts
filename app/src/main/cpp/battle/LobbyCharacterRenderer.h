@@ -27,8 +27,6 @@ private:
     SCWSceneRenderer faceRenderer_;
     SCWFileDecoder faceScene_;
     std::string faceExport_;
-    int faceWidth_ = 0;
-    int faceHeight_ = 0;
     std::string animation_;
     std::string loopAnimation_;
     float introDuration_ = 0;

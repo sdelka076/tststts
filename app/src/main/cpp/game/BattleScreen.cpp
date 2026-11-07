@@ -231,7 +231,16 @@ bool BattleScreen::enter(const battle::OriginalBattleAssets& assets,
                 texturePath.c_str());
         }
     }
-    if (texturePath.empty() || !modelRenderer_.prepare(
+    // Titan skins may have no `BlueTexture` at all (MinigunDudeDefault, the GLB
+    // brawlers such as SpeedyHermes, ...). The renderer then keeps the diffuse
+    // atlas the model/materials file references, so an empty path is valid and
+    // must not abort the battle.
+    if (texturePath.empty()) {
+        __android_log_print(ANDROID_LOG_INFO, kTag,
+            "Battle character texture: skin=%s has no BlueTexture, using material atlas",
+            character.skinName.c_str());
+    }
+    if (!modelRenderer_.prepare(
             assets_->modelScw(), assets_->characterMaterialsScw(), animationSources,
             character.animationStartFrames, character.animationEndFrames,
             character.animationSpeeds, character.animationTransitionInSeconds,

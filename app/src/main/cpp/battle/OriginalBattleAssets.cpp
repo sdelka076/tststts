@@ -1,5 +1,7 @@
 #include "OriginalBattleAssets.h"
 
+#include <android/log.h>
+
 #include "game/OfflineGameRuntime.h"
 #include "scFile.h"
 
@@ -364,8 +366,6 @@ public:
         }
         for (const auto* fields : {"IdleAnim", "WalkAnim", "PrimarySkillAnim",
                                    "SecondarySkillAnim", "PrimarySkillRecoilAnim",
-                                   "PushbackAnim", "HappyAnim", "HappyLoopAnim",
-                                   "SadAnim", "SadLoopAnim",
                                    "SecondarySkillRecoilAnim", "ReloadingAnim",
                                    "PushbackAnim", "HappyAnim", "HappyLoopAnim",
                                    "SadAnim", "SadLoopAnim", "LobbyAnim", "LobbyLoopAnim",
@@ -379,12 +379,33 @@ public:
             }
             const std::string animationFile = sc3dPath(
                 animations.value(*animationRow, "FileName"));
+            // Clips are either classic SC3D `.scw` scenes or glTF `.glb` scenes
+            // (the newer "GT"/Hermes brawlers ship `.glb` for everything). Both
+            // go through SCWFileDecoder, which detects the container from the
+            // magic, so the frame rate and frame count are available for both.
             SCWFileDecoder animationScw;
-            // Menus must not fail because an unrelated battle-only clip uses
-            // a different decoder. Keep its actual path for BattleScreen to
-            // diagnose; never replace it with idle or a different skin's clip.
             const bool isScw = animationFile.ends_with(".scw");
-            if (animationFile.empty() || (isScw && !animationScw.load(animationFile.c_str(), error))) {
+            const bool isGlb = animationFile.ends_with(".glb");
+            bool animationDecoded = false;
+            if (!animationFile.empty()) {
+                std::string decodeError;
+                animationDecoded = animationScw.load(animationFile.c_str(), decodeError);
+                if (!animationDecoded && isScw) {
+                    error = decodeError.empty()
+                        ? "battle asset catalog could not decode original animation " + animationFile
+                        : decodeError;
+                    return false;
+                }
+                if (!animationDecoded) {
+                    // glTF clips of the newer skins are still decoded by the same
+                    // loader; a failure here only means the CSV timing is used.
+                    __android_log_print(ANDROID_LOG_INFO, "BrawlClientv36",
+                        "Animation clip %s is CSV-timed only: %s",
+                        animationFile.c_str(), decodeError.c_str());
+                }
+            }
+            if (animationFile.empty() ||
+                (!animationDecoded && !isScw && !isGlb)) {
                 if (error.empty()) error = "battle asset catalog resolved an empty original animation file";
                 return false;
             }
@@ -393,12 +414,16 @@ public:
                 parseInteger(animations.value(*animationRow, "StartFrame")));
             resolvedCharacter.animationEndFrames.emplace(animationName,
                 parseInteger(animations.value(*animationRow, "EndFrame"), -1) < 0
-                    ? (isScw ? animationScw.animationFrameCount() : -1)
+                    ? (animationDecoded ? animationScw.animationFrameCount() : -1)
                     : parseInteger(animations.value(*animationRow, "EndFrame")));
             resolvedCharacter.animationSpeeds.emplace(animationName,
                 parseFloat(animations.value(*animationRow, "Speed"), 100.0f) * 0.01f);
+            // A zero frame rate aborts the whole character in the renderer, so the
+            // decoded rate is used whenever it exists and 30 fps (the SC3D/glTF
+            // default Titan uses) is the fallback for undecodable clips.
             resolvedCharacter.animationFrameRates.emplace(animationName,
-                isScw ? static_cast<float>(animationScw.frameRate()) : 0.0f);
+                animationDecoded && animationScw.frameRate() > 0
+                    ? static_cast<float>(animationScw.frameRate()) : 30.0f);
             resolvedCharacter.animationTransitionInSeconds.emplace(animationName,
                 static_cast<float>(parseInteger(animations.value(*animationRow, "TransitionInMs"))) * 0.001f);
             resolvedCharacter.animationTransitionOutSeconds.emplace(animationName,

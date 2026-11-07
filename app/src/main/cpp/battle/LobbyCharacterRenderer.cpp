@@ -48,8 +48,12 @@ bool LobbyCharacterRenderer::prepare(const OriginalBattleAssets& assets, std::st
     if (!texturePath.empty() && !texturePath.starts_with("sc3d/")) texturePath = "sc3d/" + texturePath;
     if (texturePath.ends_with(".pvr")) texturePath.replace(texturePath.size() - 4, 4, ".ktx");
     // The eyes are their own authored scene; a brawler without a faces.csv
-    // mapping simply keeps the model's built-in face geometry.
-    const auto faceIdle = character.faceExports.find("Idle");
+    // mapping simply keeps the model's built-in face geometry. The lobby uses the
+    // `LobbyFace`/`HeroScreenFace` slot of skin_confs, not the battle IdleFace.
+    const char* faceSlot = heroScreen ? "HeroScreen" : "Lobby";
+    auto faceIdle = character.faceExports.find(faceSlot);
+    if (faceIdle == character.faceExports.end() ||
+        faceIdle->second.empty()) faceIdle = character.faceExports.find("Idle");
     if (faceIdle != character.faceExports.end() && !faceIdle->second.empty()) {
         std::string faceError;
         if (faceScene_.load("sc/characters.sc", faceError)) {
@@ -78,8 +82,6 @@ void LobbyCharacterRenderer::reset() {
     faceRenderer_.reset();
     faceScene_ = {};
     faceExport_.clear();
-    faceWidth_ = 0;
-    faceHeight_ = 0;
     animations_.clear();
     animation_.clear();
     loopAnimation_.clear();
