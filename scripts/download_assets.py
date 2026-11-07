@@ -185,6 +185,11 @@ def unpack_assets(cache_zip: str, dest_dir: str) -> None:
         req_path = os.path.join(dest_dir, required)
         if not os.path.isfile(req_path):
             raise RuntimeError(f"Missing expected asset after unpack: {req_path}")
+    sz_mb = os.path.getsize(cache_zip) / (1024 * 1024)
+    print(
+        f"::notice title=ASSETS_SUMMARY::zip={sz_mb:.2f}MB files={extracted} dirs={','.join(top_entries)}",
+        flush=True,
+    )
     print("[assets] Verified core assets (sc/loading.sc, sc/ui.sc, csv_logic/characters.csv)!", flush=True)
 
 

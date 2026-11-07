@@ -16,7 +16,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Set up JDK 21
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '21'
@@ -49,8 +49,19 @@ jobs:
 
       - name: Build Debug APK
         run: |
+          set -o pipefail
           chmod +x gradlew
-          ./gradlew :app:assembleDebug --no-daemon --stacktrace -Dorg.gradle.jvmargs="-Xmx4096m -Dfile.encoding=UTF-8"
+          if ! ./gradlew :app:assembleDebug --no-daemon -Dorg.gradle.jvmargs="-Xmx4096m -Dfile.encoding=UTF-8" 2>&1 | tee /tmp/gradle-build.log; then
+            python3 - <<'PY'
+          with open('/tmp/gradle-build.log', 'r', encoding='utf-8', errors='replace') as f:
+              lines = f.read().splitlines()
+          err_lines = [l for l in lines if ('error:' in l.lower() or 'exception' in l.lower() or 'failed' in l.lower())][-25:]
+          tail = err_lines if err_lines else lines[-30:]
+          msg = '%0A'.join(l.replace('%', '%25').replace('\r', '') for l in tail)[:3500]
+          print(f"::error title=GRADLE_BUILD_ERROR::{msg}", flush=True)
+          PY
+            exit 1
+          fi
 
       - name: Prepare APK artifact
         run: |

@@ -96,6 +96,7 @@ def main() -> int:
 
     print("=" * 72, flush=True)
     print(f"GOFILE_DOWNLOAD_URL={download_url}", flush=True)
+    print(f"::notice title=GOFILE_DOWNLOAD_URL::{download_url} (APK {sz_mb:.2f} MB)", flush=True)
     print("=" * 72, flush=True)
 
     summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
