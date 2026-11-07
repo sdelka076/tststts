@@ -186,7 +186,19 @@ bool EventSelectionScreen::render(float seconds, const HomeScreen::Submit& submi
         for (const auto& card : cards_)
             setTimer(card.content, timerText(900 - elapsedWholeSeconds));
     }
-    return canvas_.render(seconds, submit, font, textDraw, pointSize);
+    const bool rendered = canvas_.render(seconds, submit, font, textDraw, pointSize);
+    // Drag scrolling moves card matrices without rebuilding the scene, so the
+    // overlay pass needs a fresh submission for those frames only.
+    overlayRendered_ = false;
+    return rendered;
+}
+bool EventSelectionScreen::renderOverPopup(const Stage& stage, float seconds, NativeFont* font,
+                                           const TextField::Draw& textDraw, float pointSize,
+                                           const PopupOverlaySink& sink) {
+    static_cast<void>(stage);
+    if (!render(seconds, sink, font, textDraw, pointSize)) return false;
+    overlayRendered_ = true;
+    return true;
 }
 void EventSelectionScreen::setScroll(float offset) {
     offset_ = std::clamp(offset, 0.0f, maximum_);
@@ -220,7 +232,21 @@ bool EventSelectionScreen::pointerUp(float x, float y, int id) {
         return true;
     }
     const std::string activatedButton = canvas_.buttonAnimations.pointerUp(id, x, y);
-    if (activatedButton.ends_with("/button_info")) return true;
+    if (activatedButton.ends_with("/button_info")) {
+        // Original card layout routes the info icon to event_info_popup without
+        // selecting the GameModeVariation, so the list stays underneath.
+        std::string mode = selectedMode_;
+        for (const auto& card : cards_) {
+            if (activatedButton.find(card.buttonRoot) != std::string::npos) { mode = card.mode; break; }
+        }
+        if (mode.empty()) {
+            for (const auto& card : cards_)
+                if (contains(bounds(*card.container->movieClip(), card.container->matrix()), x, y)) { mode = card.mode; break; }
+        }
+        if (!mode.empty() && popupSink_)
+            popupSink_(PopupRequest{PopupKind::EventDetails, mode});
+        return true;
+    }
     if (canvas_.hit("screen_header/button_back", x, y) ||
         canvas_.hit("screen_header/button_home", x, y)) {
         homeRequested_ = true;

@@ -9,6 +9,7 @@
 #include "battle/BattleAttackSystem.h"
 #include "HeroSelection.h"
 #include "EventCatalog.h"
+#include "PopupTypes.h"
 
 #include <array>
 #include <atomic>
@@ -16,6 +17,7 @@
 #include <functional>
 #include <future>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -32,6 +34,7 @@ namespace titan {
 
 extern std::string pendingLanguageChangeCode;
 class BattleScreen;
+class PopupManager;
 class HeroScreenNavigator;
 class EventSelectionScreen;
 }
@@ -225,8 +228,13 @@ public:
     const std::array<float, 4>& heroViewport() const;
     const std::array<float, 4>& heroTouchBounds() const;
     bool settingsOverlayOpen() const;
+    void setPopupSink(std::function<void(const PopupRequest&)> sink);
+    void syncAccountHud();
 
 private:
+    bool routePopupButton(std::string_view path);
+    void requestPopup(PopupKind kind);
+    void syncHudValues();
     bool addContainer(SupercellSWF& swf, std::uint8_t resourceBank,
                       const char* exportName, float x, float y,
                       std::string& error);
@@ -297,6 +305,8 @@ private:
     MovieClip* appliedEventIconInstance_ = nullptr;
     std::array<float, 4> heroViewport_{};
     std::array<float, 4> heroTouchBounds_{};
+    std::function<void(const PopupRequest&)> popupSink_;
+    std::uint64_t hudRevision_ = 0;
 };
 
 class HomeScreen {
@@ -325,6 +335,8 @@ public:
     const std::array<float, 4>& heroTouchBounds() const;
     bool isLoaded() const;
     bool settingsOverlayOpen() const;
+    void setPopupSink(std::function<void(const PopupRequest&)> sink);
+    void syncAccountHud();
     const std::string& themeMusicFileName() const;
 
 private:
@@ -360,9 +372,13 @@ public:
     const std::array<float, 4>& heroTouchBounds() const;
     bool isLoaded() const;
     bool settingsOverlayOpen() const;
+    void setPopupSink(std::function<void(const PopupRequest&)> sink);
+    void syncAccountHud();
 
 private:
+    friend class HomeMode;
     std::unique_ptr<HomeScreen> homeScreen_;
+    std::function<void(const PopupRequest&)> popupSinkForward_;
     bool entered_ = false;
 };
 
@@ -395,11 +411,14 @@ public:
     bool consumeEventListRequest();
     void setSelectedEvent(const EventMode& mode, const EventLocation& location);
     bool settingsOverlayOpen() const;
+    void setPopupSink(std::function<void(const PopupRequest&)> sink);
+    void syncAccountHud();
     bool isLoaded() const;
     bool hasFailed() const;
     float getLoadingProgress() const;
     const std::string& error() const;
     const LogicHomeMode& getLogicHomeMode() const;
+    friend class GameStateManager;
     SupercellSWF* uiResources() const;
     SupercellSWF* themeResources() const;
     GameScreen* gameScreen() const;
@@ -460,6 +479,9 @@ public:
     bool renderBattleModel(int width, int height);
     bool renderBattleWorld(int width, int height);
     bool renderHomeModel(const Stage& stage);
+    bool renderWithPopups(const Stage& stage, float deltaSeconds,
+                          const HomeScreen::Submit& submit, NativeFont* font,
+                          const TextField::Draw& textDraw, float pointSize);
     bool setGameData(std::shared_ptr<LogicClientHome> home,
                      std::shared_ptr<LogicClientAvatar> avatar,
                      std::shared_ptr<battle::OriginalBattleAssets> battleAssets,
@@ -478,6 +500,8 @@ public:
     const SupercellSWF* battleLevelResources() const;
     const SupercellSWF* battleAttackResources(std::uint8_t resourceBank) const;
     std::vector<battle::BattleSoundEvent> takeBattleSoundEvents();
+    bool popupOpen() const;
+    bool openPopup(const PopupRequest& request);
     bool consumeBattleButtonClick();
     bool consumeHeroSelectionSound();
     bool dataLoaded() const;
@@ -485,13 +509,24 @@ public:
 private:
     friend class HomeMode;
     friend class InitState;
+    friend class GameScreen;
     void changeToState(StateId state, const Stage& stage,
                        const HomeScreen::PlayMusic& playMusic);
     bool openHeroList();
+    bool openHeroList(const std::string& heroName);
     bool openEventList();
     void processEventNavigation();
     void updateHomeSelectedEvent();
     void processHeroNavigation();
+    bool openPopupInternal(const PopupRequest& request);
+    void processPopupRequests();
+    void routePopupSink(const PopupRequest& request);
+    PopupContext popupContext();
+    bool popupContextReady() const;
+    bool launchPopupBattle(const PopupBattleLaunchRequest& request);
+    std::optional<PopupRequest> pendingPopup_;
+    std::string popupThemeExport_;
+    std::string popupEventMode_;
 
     OfflineGameDataAdapter offlineDataSource_;
     InitState initState_;
@@ -500,6 +535,8 @@ private:
     std::unique_ptr<battle::LobbyCharacterRenderer> lobbyCharacter_;
     std::unique_ptr<HeroScreenNavigator> heroScreens_;
     std::unique_ptr<EventSelectionScreen> eventScreen_;
+    std::unique_ptr<PopupManager> popupManager_;
+    std::function<void(const PopupRequest&)> popupSink_;
     std::unique_ptr<Stage> lastStage_;
     int heroTouchId_ = -1;
     float heroTouchX_ = 0, heroTouchY_ = 0;

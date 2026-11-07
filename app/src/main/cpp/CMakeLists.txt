@@ -53,6 +53,9 @@ add_library(${PROJECT_NAME} SHARED
         game/UIButtonAnimations.cpp
         game/HeroSelection.cpp
         game/HeroScreens.cpp
+        game/PopupCatalogsAndCanvas.cpp
+        game/PopupsProgressionAndShop.cpp
+        game/PopupsSocialAndModes.cpp
         battle/OriginalBattleAssets.cpp
         battle/OriginalTileMapRenderer.cpp
         battle/BattleSceneCamera.cpp

@@ -3,6 +3,7 @@
 #include "MovieClip.h"
 #include "HeroSelection.h"
 #include "battle/LobbyCharacterRenderer.h"
+#include <functional>
 
 namespace titan {
 // Each page owns its display tree; Home is never drawn underneath these pages.
@@ -55,7 +56,15 @@ public:
     HeroScreenCanvas canvas;
     std::shared_ptr<battle::OriginalBattleAssets> assets;
     std::string resourceError;
+    std::function<void(const PopupRequest&)> popupSink;
+    void requestPopup(PopupKind kind) const {
+        if (popupSink) popupSink(PopupRequest{kind});
+    }
+    void requestPopup(PopupKind kind, std::string hero) const {
+        if (popupSink) popupSink(PopupRequest{kind, std::move(hero)});
+    }
     const std::array<float,4>& viewport() const { return viewport_; }
+    bool skinPage = false;
 private:
     battle::LobbyCharacterRenderer model_;
     std::array<float,4> viewport_{};
@@ -70,6 +79,7 @@ public:
     HeroScreenNavigator(const HeroCatalog& catalog, HeroSelectionStore& selection,
                         SupercellSWF& ui, SupercellSWF& theme, const char* themeExport);
     bool openList(const Stage& stage);
+    bool openHeroPage(const std::string& hero, const Stage& stage);
     bool pointerDown(float x, float y, int id);
     bool pointerMove(float x, float y, int id);
     bool pointerUp(float x, float y, int id, const Stage& stage);
@@ -83,6 +93,11 @@ public:
     bool takeHomeRequest();
     std::shared_ptr<battle::OriginalBattleAssets> takeSelection();
     bool takeSelectionSound();
+    void setPopupSink(std::function<void(const PopupRequest&)> sink) { popupSink_ = std::move(sink); }
+    // Pages submit on demand; a popup above them feeds the overlay pass directly.
+    bool renderOverPopup(const Stage& stage, float seconds, NativeFont* font,
+                         const TextField::Draw& textDraw, float pointSize,
+                         const PopupOverlaySink& sink);
 private:
     enum class Page { List, Hero, Skins } page_ = Page::List;
     bool openHero(const Stage& stage, bool skins);
@@ -98,6 +113,7 @@ private:
     std::unique_ptr<HeroDetailScreen> hero_;
     std::unique_ptr<SkinSelectionScreen> skins_;
     std::shared_ptr<battle::OriginalBattleAssets> pendingSelection_;
+    std::function<void(const PopupRequest&)> popupSink_;
     bool homeRequested_ = false;
     bool selectionSoundPending_ = false;
     int pointer_ = -1;

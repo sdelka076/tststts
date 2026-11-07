@@ -1,4 +1,5 @@
 #include "OfflineGameRuntime.h"
+#include "Popups.h"
 #include "HeroScreens.h"
 #include "EventSelectionScreen.h"
 
@@ -1012,7 +1013,7 @@ bool HomePage::enter(const LogicHomeMode& logic, SupercellSWF& ui,
             spectate->setVisible(showSpectateOverlay);
         if (auto* notice = root->getMovieClipByName("important_notice"))
             notice->setVisible(showImportantNotice);
-        constexpr bool showLeftEventModeButtons = false;
+        constexpr bool showLeftEventModeButtons = true;
         for (const char* name : {"button_pro_league", "button_championship_challenge", "button_ranked"})
             if (auto* eventButton = root->getMovieClipByName(name))
                 eventButton->setVisible(showLeftEventModeButtons);
@@ -1041,8 +1042,7 @@ bool HomePage::enter(const LogicHomeMode& logic, SupercellSWF& ui,
         for (const char* name : {"player_2_area", "player_3_area", "panel_invite",
                                  "panel_invite_2", "panel_invite_3", "panel_invite_4",
                                  "panel_player_online", "panel_player_online_ph_left",
-                                 "panel_player_online_ph_right", "button_invite_player_2",
-                                 "button_invite_player_3", "button_search_player_2",
+                                 "panel_player_online_ph_right", "button_search_player_2",
                                  "button_search_player_3"})
             root->setChildVisible(name, false);
     }
@@ -1114,11 +1114,7 @@ bool HomePage::enter(const LogicHomeMode& logic, SupercellSWF& ui,
             "mainscreen_hud_bottom_right/button_alliance_war",
             "mainscreen_hud_top_right/back_button",
             "mainscreen_hud_top_right/button_pending_donation",
-            "mainscreen_hud_bottom_right/important_notice",
-            "mainscreen_hud_bottom_right/button_pro_league",
-            "mainscreen_hud_bottom_right/button_championship_challenge",
-            "mainscreen_hud_bottom_right/button_ranked",
-            "mainscreen_hud_bottom_right/event_container/button_quest_icon"}) {
+            "mainscreen_hud_bottom_right/important_notice"}) {
         if (MovieClip* button = buttonAtPath(path)) button->setVisible(false);
     }
     if (const auto bottomLeft = std::find_if(containers_.begin(), containers_.end(), [](const auto& item) {
@@ -1130,12 +1126,10 @@ bool HomePage::enter(const LogicHomeMode& logic, SupercellSWF& ui,
             return item->exportName() == "mainscreen_hud_bottom_right";
         }); bottomRight != containers_.end() && (*bottomRight)->movieClip()) {
         MovieClip* root = (*bottomRight)->movieClip();
-        for (const char* name : {"button_spectate", "button_alliance_war", "button_pro_league",
-                                 "button_championship_challenge", "button_ranked",
-                                 "important_notice"})
+        for (const char* name : {"button_spectate", "button_alliance_war", "important_notice"})
             root->setChildVisible(name, false);
         if (MovieClip* event = root->getMovieClipByName("event_container"))
-            event->setChildVisible("button_quest_icon", false);
+            event->setChildVisible("button_quest_icon", true);
     }
     if (const auto topRight = std::find_if(containers_.begin(), containers_.end(), [](const auto& item) {
             return item->exportName() == "mainscreen_hud_top_right";
@@ -1226,6 +1220,142 @@ bool HomePage::consumeBattleRequest() {
     return requested;
 }
 bool HomePage::consumeHeroListRequest() { return std::exchange(heroListRequested_, false); }
+
+void HomePage::setPopupSink(std::function<void(const PopupRequest&)> sink) {
+    popupSink_ = std::move(sink);
+}
+
+void HomePage::requestPopup(PopupKind kind) {
+    if (popupSink_) popupSink_(PopupRequest(kind));
+}
+
+bool HomePage::routePopupButton(std::string_view path) {
+    if (path.empty() || !popupSink_) return false;
+    const auto ends = [path](std::string_view suffix) {
+        return path.size() >= suffix.size() && path.substr(path.size() - suffix.size()) == suffix;
+    };
+
+    // --- Top-left profile / trophy road -------------------------------------
+    if (ends("/button_player_card")) { requestPopup(PopupKind::Profile); return true; }
+    if (ends("/button_trophy_road")) { requestPopup(PopupKind::TrophyRoad); return true; }
+
+    // --- Currency cluster ----------------------------------------------------
+    if (ends("/header_gem_resource/button_gems") || ends("/button_gems")) {
+        popupSink_(PopupRequest(PopupKind::Shop, {}, {}, 3));
+        return true;
+    }
+    if (ends("/header_craft_resource/button_coins") || ends("/button_coins")) {
+        popupSink_(PopupRequest(PopupKind::Shop, {}, {}, 3));
+        return true;
+    }
+    if (ends("/header_legendary_trophy_resource/button_legendary_trophies")) {
+        requestPopup(PopupKind::LegendaryTrophiesInfo);
+        return true;
+    }
+    if (ends("/button_friends_online")) { requestPopup(PopupKind::FriendsOnline); return true; }
+
+    // --- Side navigation -----------------------------------------------------
+    if (ends("/button_navi_shop")) { popupSink_(PopupRequest(PopupKind::Shop)); return true; }
+    if (ends("/button_navi_clan")) { requestPopup(PopupKind::SocialClub); return true; }
+    if (ends("/button_navi_friends")) { requestPopup(PopupKind::SocialFriends); return true; }
+    if (ends("/button_navi_chat")) { popupSink_(PopupRequest(PopupKind::Chat, {}, {}, 1)); return true; }
+    if (ends("/button_navi_esports") || ends("/button_pro_league")) {
+        requestPopup(PopupKind::ProLeague);
+        return true;
+    }
+    if (ends("/button_news")) { requestPopup(PopupKind::News); return true; }
+    if (ends("/button_brawl_pass")) { requestPopup(PopupKind::BrawlPass); return true; }
+
+    // --- Event rotation ------------------------------------------------------
+    if (ends("/button_championship_challenge")) { requestPopup(PopupKind::ChampionshipChallenge); return true; }
+    if (ends("/button_ranked")) { requestPopup(PopupKind::ProLeague); return true; }
+    if (ends("/event_container/button_info")) { requestPopup(PopupKind::EventDetails); return true; }
+    if (ends("/event_container/button_quest_icon") || ends("/button_brawler_quest")) {
+        requestPopup(PopupKind::Quests);
+        return true;
+    }
+
+    // --- Team slots ----------------------------------------------------------
+    if (ends("/button_invite_player_2") || ends("/button_invite_player_3") ||
+        ends("/button_search_player_2") || ends("/button_search_player_3")) {
+        requestPopup(PopupKind::TeamUp);
+        return true;
+    }
+
+    // --- Hamburger rows ------------------------------------------------------
+    if (ends("/button_battlelog")) { requestPopup(PopupKind::BattleLog); return true; }
+    if (ends("/button_leaderboard")) { requestPopup(PopupKind::Leaderboards); return true; }
+    if (ends("/button_brawltv")) { requestPopup(PopupKind::BrawlTv); return true; }
+    if (ends("/button_inbox")) { requestPopup(PopupKind::Inbox); return true; }
+    if (ends("/button_party_mode")) { requestPopup(PopupKind::FriendlyGame); return true; }
+    if (ends("/button_map_editor")) { requestPopup(PopupKind::MapMakerCreate); return true; }
+    if (ends("/button_scid") || ends("/button_scid_switch")) { requestPopup(PopupKind::SupercellId); return true; }
+
+    // --- Settings rows -------------------------------------------------------
+    if (ends("/button_country")) { requestPopup(PopupKind::CountrySelect); return true; }
+    if (ends("/button_credits")) { requestPopup(PopupKind::Credits); return true; }
+    if (ends("/button_birthday")) { requestPopup(PopupKind::EnterBirthday); return true; }
+    if (ends("/button_edit_controls")) { requestPopup(PopupKind::EditControls); return true; }
+    if (ends("/button_terms")) { requestPopup(PopupKind::TermsInfo); return true; }
+    if (ends("/button_parentsguide") || ends("/button_faq") || ends("/button_privacy") ||
+        ends("/button_api")) { requestPopup(PopupKind::TermsInfo); return true; }
+    if (ends("/button_sc_id") || ends("/button_google_connect") ||
+        ends("/button_kakao_connect") || ends("/button_fb_connect") ||
+        ends("/button_line_connect")) { requestPopup(PopupKind::SupercellId); return true; }
+
+    if (ends("/button_connection")) { requestPopup(PopupKind::LatencyInfo); return true; }
+    return false;
+}
+
+void HomePage::syncHudValues() {
+    if (!loaded_) return;
+    auto& account = PopupAccountState::instance();
+    const auto findContainer = [this](std::string_view exportName) {
+        return std::find_if(containers_.begin(), containers_.end(), [exportName](const auto& item) {
+            return item && item->exportName() == exportName;
+        });
+    };
+    if (const auto topLeft = findContainer("mainscreen_hud_top_left");
+        topLeft != containers_.end() && (*topLeft)->movieClip()) {
+        MovieClip* root = (*topLeft)->movieClip();
+        if (MovieClip* card = root->getMovieClipByName("button_player_card")) {
+            if (TextField* name = getTextFieldAtPath(*card, "player_name_txt"))
+                name->setText(account.playerName);
+            if (TextField* name = getTextFieldAtPath(*card, "child_0/player_name_txt"))
+                name->setText(account.playerName);
+        }
+        if (TextField* trophies = getTextFieldAtPath(
+                *root, "button_trophy_road/trophy_container/progress_txt")) {
+            trophies->setText(std::to_string(account.trophies));
+        }
+        if (TextField* trophies = getTextFieldAtPath(
+                *root, "button_trophy_road/child_0/trophy_container/progress_txt")) {
+            trophies->setText(std::to_string(account.trophies));
+        }
+    }
+    if (const auto topRight = findContainer("mainscreen_hud_top_right");
+        topRight != containers_.end() && (*topRight)->movieClip()) {
+        MovieClip* root = (*topRight)->movieClip();
+        const std::array<std::pair<const char*, int>, 3> resources{{
+            {"header_gem_resource/value_txt", account.diamonds},
+            {"header_craft_resource/value_txt", account.gold},
+            {"header_legendary_trophy_resource/value_txt", account.starPoints}
+        }};
+        for (const auto& [path, value] : resources) {
+            if (TextField* field = getTextFieldAtPath(*root, path))
+                field->setText(std::to_string(value));
+            if (TextField* field = getTextFieldAtPath(*root, std::string("child_0/") + path))
+                field->setText(std::to_string(value));
+        }
+    }
+}
+
+void HomePage::syncAccountHud() {
+    auto& account = PopupAccountState::instance();
+    if (account.revision == hudRevision_) return;
+    hudRevision_ = account.revision;
+    syncHudValues();
+}
 bool HomePage::consumeEventListRequest() { return std::exchange(eventListRequested_, false); }
 
 void HomePage::setSelectedEvent(const EventMode& mode, const EventLocation& location) {
@@ -2047,6 +2177,8 @@ bool HomePage::pointerUp(float stageX, float stageY, std::int32_t touchId) {
                         clientPreferences().blockFriendRequests);
                 } else if (action == "button_language") {
                     openLanguagePicker();
+                } else if (routePopupButton(pressed)) {
+                    // Routed to the popup layer (settings rows, credits, terms...).
                 } else {
                     __android_log_print(ANDROID_LOG_INFO, "BrawlClientv36",
                         "SettingsScreen original button action unavailable offline path=%s", pressed.c_str());
@@ -2110,6 +2242,7 @@ bool HomePage::pointerUp(float stageX, float stageY, std::int32_t touchId) {
         eventListRequested_ = true;
         return true;
     }
+    if (routePopupButton(pressed)) return true;
     if (pressed.ends_with("/button_spectate") || pressed.ends_with("/brawl_button") ||
         pressed.ends_with("/button_play") || pressed.ends_with("/play_button")) {
         battleRequested_ = true;
@@ -2312,6 +2445,12 @@ const std::array<float, 4>& HomeScreen::heroViewport() const { return homePage_-
 const std::array<float, 4>& GameScreen::heroViewport() const { return homeScreen_->heroViewport(); }
 
 bool HomeScreen::isLoaded() const { return loaded_; }
+void HomeScreen::setPopupSink(std::function<void(const PopupRequest&)> sink) {
+    if (homePage_) homePage_->setPopupSink(std::move(sink));
+}
+void HomeScreen::syncAccountHud() {
+    if (homePage_) homePage_->syncAccountHud();
+}
 bool HomeScreen::settingsOverlayOpen() const { return homePage_ && homePage_->settingsOverlayOpen(); }
 const std::string& HomeScreen::themeMusicFileName() const { return themeMusicFileName_; }
 
@@ -2330,6 +2469,7 @@ bool GameScreen::enter(HomeMode& mode, const Stage& stage,
         return false;
     }
     entered_ = true;
+    homeScreen_->setPopupSink(popupSinkForward_);
     return true;
 }
 
@@ -2380,6 +2520,12 @@ bool GameScreen::render(const Stage& stage, float deltaSeconds,
 }
 
 bool GameScreen::isLoaded() const { return entered_ && homeScreen_ && homeScreen_->isLoaded(); }
+void GameScreen::setPopupSink(std::function<void(const PopupRequest&)> sink) {
+    if (homeScreen_) homeScreen_->setPopupSink(std::move(sink));
+}
+void GameScreen::syncAccountHud() {
+    if (homeScreen_) homeScreen_->syncAccountHud();
+}
 bool GameScreen::settingsOverlayOpen() const { return homeScreen_ && homeScreen_->settingsOverlayOpen(); }
 
 HomeMode::HomeMode() = default;
@@ -2494,6 +2640,7 @@ void HomeMode::updateLoadingEf(GameStateManager& manager, float deltaSeconds,
             break;
         case Phase::CreatingScreen:
             gameScreen_ = std::make_unique<GameScreen>();
+            gameScreen_->popupSinkForward_ = manager.popupSink_;
             if (!gameScreen_->enter(*this, stage, playMusic, error_)) {
                 phase_ = Phase::Failed;
                 return;
@@ -2540,6 +2687,12 @@ void HomeMode::setSelectedEvent(const EventMode& mode, const EventLocation& loca
     if (gameScreen_) gameScreen_->setSelectedEvent(mode, location);
 }
 bool HomeMode::settingsOverlayOpen() const { return gameScreen_ && gameScreen_->settingsOverlayOpen(); }
+void HomeMode::setPopupSink(std::function<void(const PopupRequest&)> sink) {
+    if (gameScreen_) gameScreen_->setPopupSink(std::move(sink));
+}
+void HomeMode::syncAccountHud() {
+    if (gameScreen_) gameScreen_->syncAccountHud();
+}
 
 bool HomeMode::isLoaded() const { return phase_ == Phase::Loaded && gameScreen_ && gameScreen_->isLoaded(); }
 bool HomeMode::hasFailed() const { return phase_ == Phase::Failed; }
@@ -2597,6 +2750,8 @@ bool GameStateManager::startOffline() {
     if (started_) return !failed_;
     started_ = true;
     currentState_ = StateId::Init;
+    popupManager_ = std::make_unique<PopupManager>();
+    popupSink_ = [this](const PopupRequest& request) { routePopupSink(request); };
     if (!initState_.enter(offlineDataSource_, *this)) {
         failed_ = true;
         error_ = initState_.error();
@@ -2614,6 +2769,13 @@ void GameStateManager::update(float deltaSeconds, bool splashPlaying,
                               const HomeScreen::PlayMusic& playMusic) {
     if (!started_ || failed_) return;
     if (!lastStage_) lastStage_ = std::make_unique<Stage>(stage); else *lastStage_ = stage;
+    processPopupRequests();
+    // Popups spend coins, gems and trophies, so the HUD follows the account revision.
+    if (homeMode_) homeMode_->syncAccountHud();
+    if (popupManager_ && popupManager_->isOpen()) {
+        popupManager_->update(deltaSeconds);
+        return;
+    }
     if (heroScreens_) { heroScreens_->update(deltaSeconds); processHeroNavigation(); }
     if (currentState_ == StateId::Loading) {
         if (loadingTarget_ == StateId::Home) {
@@ -2724,6 +2886,10 @@ void GameStateManager::update(float deltaSeconds, bool splashPlaying,
 
 bool GameStateManager::pointerDown(float stageX, float stageY, std::int32_t touchId) {
     if (failed_) return false;
+    if (popupManager_ && popupManager_->isOpen()) {
+        popupManager_->pointerDown(popupContext(), stageX, stageY, touchId);
+        return true;
+    }
     if (eventScreen_) return eventScreen_->pointerDown(stageX, stageY, touchId);
     if (heroScreens_) return heroScreens_->pointerDown(stageX, stageY, touchId);
     if (currentState_ == StateId::Home && homeMode_) {
@@ -2744,6 +2910,10 @@ bool GameStateManager::pointerDown(float stageX, float stageY, std::int32_t touc
 
 bool GameStateManager::pointerMove(float stageX, float stageY, std::int32_t touchId) {
     if (failed_) return false;
+    if (popupManager_ && popupManager_->isOpen()) {
+        popupManager_->pointerMove(popupContext(), stageX, stageY, touchId);
+        return true;
+    }
     if (eventScreen_) return eventScreen_->pointerMove(stageX, stageY, touchId);
     if (heroScreens_) return heroScreens_->pointerMove(stageX, stageY, touchId);
     if (touchId==heroTouchId_ && std::hypot(stageX-heroTouchX_,stageY-heroTouchY_)>8) heroTouchMoved_=true;
@@ -2758,6 +2928,11 @@ bool GameStateManager::pointerMove(float stageX, float stageY, std::int32_t touc
 
 bool GameStateManager::pointerUp(float stageX, float stageY, std::int32_t touchId) {
     if (failed_) return false;
+    if (popupManager_ && popupManager_->isOpen()) {
+        popupManager_->pointerUp(popupContext(), stageX, stageY, touchId);
+        processPopupRequests();
+        return true;
+    }
     if (eventScreen_) {
         const bool handled = eventScreen_->pointerUp(stageX, stageY, touchId);
         processEventNavigation();
@@ -2806,6 +2981,7 @@ bool GameStateManager::pointerUp(float stageX, float stageY, std::int32_t touchI
 
 bool GameStateManager::pointerCancel(std::int32_t touchId) {
     if (failed_) return false;
+    if (popupManager_ && popupManager_->isOpen()) return popupManager_->pointerCancel(touchId);
     if (eventScreen_) return eventScreen_->pointerCancel(touchId);
     if (heroScreens_) return heroScreens_->pointerCancel(touchId);
     if (heroTouchId_==touchId) heroTouchId_=-1;
@@ -2819,6 +2995,11 @@ bool GameStateManager::pointerCancel(std::int32_t touchId) {
 
 bool GameStateManager::backButtonPressed() {
     if (failed_) return false;
+    if (popupManager_ && popupManager_->isOpen()) {
+        popupManager_->back(popupContext());
+        processPopupRequests();
+        return true;
+    }
     if (eventScreen_) { eventScreen_->back(); processEventNavigation(); return true; }
     if (heroScreens_ && lastStage_) { const bool handled=heroScreens_->back(*lastStage_); processHeroNavigation(); return handled; }
     if (currentState_ == StateId::Home && homeMode_) return homeMode_->backButtonPressed();
@@ -2837,6 +3018,8 @@ bool GameStateManager::render(const Stage& stage, float deltaSeconds,
                               const HomeScreen::Submit& submit, NativeFont* font,
                               const TextField::Draw& textDraw, float pointSize) {
     if (failed_) return false;
+    if (popupManager_ && popupManager_->isOpen())
+        return renderWithPopups(stage, deltaSeconds, submit, font, textDraw, pointSize);
     if (eventScreen_) return eventScreen_->render(deltaSeconds, submit, font, textDraw, pointSize);
     if (heroScreens_) return heroScreens_->render(deltaSeconds,submit,font,textDraw,pointSize);
     if (currentState_ == StateId::Home && homeMode_ && homeMode_->gameScreen())
@@ -2847,11 +3030,148 @@ bool GameStateManager::render(const Stage& stage, float deltaSeconds,
     return false;
 }
 
+bool GameStateManager::renderWithPopups(const Stage& stage, float deltaSeconds,
+                                        const HomeScreen::Submit& submit, NativeFont* font,
+                                        const TextField::Draw& textDraw, float pointSize) {
+    // A full screen popup (shop, brawl pass, news, ...) replaces the page entirely.
+    if (popupManager_->hasFullScreenPopup())
+        return popupManager_->render(deltaSeconds, submit, font, textDraw, pointSize);
+
+    // Overlays sit on top of a page. TexturePreview flushes the 3D lobby model when
+    // it meets the first draw call of a non-theme bank, so anything that was
+    // submitted before the popup would be overpainted. Instead the page gets a
+    // popup-aware sink: its vertices are forwarded here and submitted in the same
+    // call as the popup overlay, so the model is already in the framebuffer.
+    const PopupOverlaySink pageSink = [&](std::uint8_t bank, std::uint8_t alpha,
+                                          std::span<const Shape::Vertex> vertices) {
+        if (vertices.empty()) return;
+        submit(bank, alpha, vertices);
+    };
+    bool pageRendered = false;
+    if (eventScreen_) pageRendered = eventScreen_->renderOverPopup(stage, deltaSeconds, font, textDraw, pointSize, pageSink);
+    else if (heroScreens_) pageRendered = heroScreens_->renderOverPopup(stage, deltaSeconds, font, textDraw, pointSize, pageSink);
+    else if (currentState_ == StateId::Home && homeMode_ && homeMode_->gameScreen())
+        pageRendered = homeMode_->gameScreen()->render(stage, deltaSeconds, pageSink, font, textDraw, pointSize);
+    else if (currentState_ == StateId::Battle && battleScreen_)
+        pageRendered = battleScreen_->render(stage, deltaSeconds, pageSink, font, textDraw, pointSize);
+    if (!pageRendered) return false;
+
+    return popupManager_->render(deltaSeconds, submit, font, textDraw, pointSize);
+}
+
+bool GameStateManager::popupContextReady() const {
+    return homeMode_ && homeMode_->isLoaded() && homeMode_->uiResources() &&
+        homeMode_->themeResources() && avatar_ && lastStage_;
+}
+
+PopupContext GameStateManager::popupContext() {
+    // PopupContext keeps the theme export as a pointer, so the owning string has to
+    // outlive the popup stack built from it.
+    popupThemeExport_ = home_ ? home_->themeExportName() : "";
+    return PopupContext{
+        *homeMode_->uiResources(),
+        *homeMode_->themeResources(),
+        popupThemeExport_.c_str(),
+        *avatar_,
+        eventCatalog_,
+        popupEventMode_.empty() ? selectedEventMode_ : popupEventMode_,
+        selectedHomeLocation_,
+        *lastStage_
+    };
+}
+
+bool GameStateManager::popupOpen() const {
+    return popupManager_ && popupManager_->isOpen();
+}
+
+bool GameStateManager::openPopup(const PopupRequest& request) {
+    return openPopupInternal(request);
+}
+
+bool GameStateManager::openPopupInternal(const PopupRequest& request) {
+    if (!popupContextReady()) {
+        __android_log_print(ANDROID_LOG_WARN, "BrawlClientv36",
+            "Popup request kind=%d deferred: resources are not ready", static_cast<int>(request.kind));
+        pendingPopup_ = request;
+        return false;
+    }
+    if (!popupManager_) popupManager_ = std::make_unique<PopupManager>();
+    // EventDetails is opened both from a card in the event list (which must not
+    // change the selected battle) and from the HUD, so honour its parameter.
+    if (request.kind == PopupKind::EventDetails && !request.primaryParam.empty())
+        selectedEventMode_ = request.primaryParam;
+    PopupContext context = popupContext();
+    const bool opened = popupManager_->open(request, context);
+    if (!opened) {
+        __android_log_print(ANDROID_LOG_ERROR, "BrawlClientv36",
+            "Popup request kind=%d could not be created", static_cast<int>(request.kind));
+        popupManager_->pushGenericDialog(context, "NOT AVAILABLE OFFLINE",
+            "This popup could not be loaded from the original UI resources.");
+    }
+    return opened;
+}
+
+void GameStateManager::routePopupSink(const PopupRequest& request) {
+    if (request.kind == PopupKind::None) return;
+    openPopupInternal(request);
+}
+
+bool GameStateManager::launchPopupBattle(const PopupBattleLaunchRequest& request) {
+    if (!eventCatalog_.find(request.modeName)) return false;
+    const EventLocation* location = eventCatalog_.chooseBattleLocation(request.modeName);
+    if (!location) return false;
+    EventLocation launch = *location;
+    if (!request.mapName.empty()) launch.name = request.mapName;
+    if (!request.themeName.empty()) launch.theme = request.themeName;
+    selectedEventMode_ = request.modeName;
+    activeBattleLocation_ = launch;
+    selectedHomeLocation_ = *location;
+    updateHomeSelectedEvent();
+    PopupAccountState::instance().recordBattle(*avatar_, eventCatalog_, request.modeName, launch);
+    __android_log_print(ANDROID_LOG_INFO, "BrawlClientv36",
+        "Popup battle launch mode=%s map=%s theme=%s", request.modeName.c_str(),
+        launch.map.c_str(), launch.theme.c_str());
+    pendingState_ = StateId::Battle;
+    hasPendingState_ = true;
+    return true;
+}
+
+void GameStateManager::processPopupRequests() {
+    if (!popupManager_) return;
+    if (popupManager_->consumeHomeRequest()) {
+        popupManager_->closeAll();
+        if (heroScreens_) { heroScreens_.reset(); }
+        if (eventScreen_) eventScreen_.reset();
+        if (currentState_ != StateId::Home) {
+            pendingState_ = StateId::Home;
+            hasPendingState_ = true;
+        }
+    }
+    if (popupManager_->consumeHeroListRequest()) {
+        popupManager_->closeAll();
+        openHeroList();
+    }
+    if (popupManager_->consumeEventListRequest()) {
+        popupManager_->closeAll();
+        openEventList();
+    }
+    if (auto battle = popupManager_->consumeBattleRequest()) {
+        popupManager_->closeAll();
+        launchPopupBattle(*battle);
+    }
+    if (pendingPopup_ && popupContextReady()) {
+        const PopupRequest request = *pendingPopup_;
+        pendingPopup_.reset();
+        openPopupInternal(request);
+    }
+}
+
 bool GameStateManager::renderHomeModel(const Stage& stage) {
     if (!isHomeScreenVisible() || !battleAssets_) return false;
     if (eventScreen_) return false;
     if (heroScreens_) return heroScreens_->renderModel(stage);
     if (homeMode_ && homeMode_->settingsOverlayOpen()) return false;
+    if (popupManager_ && popupManager_->hasFullScreenPopup()) return false;
     if (!lobbyCharacter_) {
         lobbyCharacter_ = std::make_unique<battle::LobbyCharacterRenderer>();
         std::string error;
@@ -2873,7 +3193,14 @@ bool GameStateManager::openHeroList() {
     auto screens=std::make_unique<HeroScreenNavigator>(avatar_->heroCatalog(),avatar_->selectionStore(),
         *homeMode_->uiResources(),*homeMode_->themeResources(),home_->themeExportName().c_str());
     if (!screens->openList(*lastStage_)) return false;
+    screens->setPopupSink(popupSink_);
     heroScreens_=std::move(screens);
+    return true;
+}
+// Pulling the list with a brawler name lands on the original brawler_profile page.
+bool GameStateManager::openHeroList(const std::string& heroName) {
+    if (!openHeroList()) return false;
+    if (!heroName.empty()) heroScreens_->openHeroPage(heroName, *lastStage_);
     return true;
 }
 bool GameStateManager::openEventList() {
@@ -2887,6 +3214,7 @@ bool GameStateManager::openEventList() {
             "EventSelectionScreen failed: %s", error.c_str());
         return false;
     }
+    screen->setPopupSink(popupSink_);
     eventScreen_ = std::move(screen);
     return true;
 }

@@ -297,7 +297,15 @@ bool HeroDetailScreen::enter(const CatalogHero& hero, const CatalogSkin& skin,
             label->setVisible(true);
             label->setGameButtonTextLayout();
         }
-    hide(right->movieClip(),{"star_power_ph","item_ph","power_level"});
+    // The original hero page shows the equipped Gadget and Star Power tiles on
+    // the right HUD; they open the item / star power popups.
+    hide(right->movieClip(),{"power_level"});
+    // Only the brawler profile owns Gadget / Star Power tiles; the skin preview
+    // reuses the same HUD clips therefore they stay hidden there.
+    if (auto* star = clipAt(right->movieClip(),"star_power_ph")) star->setVisible(!skinPage);
+    if (auto* item = clipAt(right->movieClip(),"item_ph")) item->setVisible(!skinPage);
+    if (auto* stats = clipAt(right->movieClip(),"stats_box/button_info")) stats->setVisible(true);
+    if (auto* level = clipAt(right->movieClip(),"level_up_button")) level->setVisible(true);
     text(right->movieClip(),"power_level/level_txt",localized("TID_HERO_INFO_LEVEL"));
     text(right->movieClip(),"power_bar/progress_txt","0/20");
     text(right->movieClip(),"level_up_button/price_txt","20");
@@ -327,6 +335,13 @@ bool HeroDetailScreen::enter(const CatalogHero& hero, const CatalogSkin& skin,
 }
 bool HeroDetailScreen::render(float seconds,const HomeScreen::Submit& submit,NativeFont* font,
     const TextField::Draw& textDraw,float pointSize) { return canvas.render(seconds,submit,font,textDraw,pointSize); }
+bool HeroScreenNavigator::renderOverPopup(const Stage& stage,float seconds,NativeFont* font,
+    const TextField::Draw& textDraw,float pointSize,const PopupOverlaySink& sink) {
+    // The hero model is skipped while a popup covers the page: drawing it here
+    // would need a draw call of its own, and the popup owns the whole centre.
+    static_cast<void>(stage);
+    return render(seconds,sink,font,textDraw,pointSize);
+}
 bool HeroDetailScreen::renderModel(const Stage& stage) { return modelPrepared_ && model_.render(stage,viewport_); }
 void HeroDetailScreen::update(float seconds) { if(modelPrepared_) model_.update(seconds); }
 
@@ -344,6 +359,12 @@ bool HeroScreenNavigator::openList(const Stage& stage) {
     return true;
 }
 bool HeroScreenNavigator::showList(const Stage& stage) { return openList(stage); }
+bool HeroScreenNavigator::openHeroPage(const std::string& hero, const Stage& stage) {
+    if (!catalog_.hero(hero)) return false;
+    character_=hero;
+    skin_=selection_.skinFor(*catalog_.hero(hero));
+    return openHero(stage,false);
+}
 bool HeroScreenNavigator::backToList(const Stage& stage) {
     if(page_==Page::List) { homeRequested_=true; return true; }
     return showList(stage);
@@ -354,12 +375,14 @@ bool HeroScreenNavigator::openHero(const Stage& stage,bool skins) {
     if (!h || !s) return false;
     std::unique_ptr<HeroDetailScreen> candidate;
     if (skins) candidate=std::make_unique<SkinSelectionScreen>();else candidate=std::make_unique<HeroDetailScreen>();
+    candidate->skinPage=skins;
     std::string error;
     if (!candidate->enter(*h,*s,selection_,ui_,theme_,themeExport_.c_str(),stage,skins,error)) {
         __android_log_print(ANDROID_LOG_ERROR,"BrawlClientv36","Hero screen failed: %s",error.c_str());return false;
     }
     if(skins) { skins_.reset(static_cast<SkinSelectionScreen*>(candidate.release()));hero_.reset();page_=Page::Skins; }
     else {hero_=std::move(candidate);skins_.reset();page_=Page::Hero;}
+    if(auto* created=detail()) created->popupSink=popupSink_;
     pointer_=-1;return true;
 }
 bool HeroScreenNavigator::nextSkin(const Stage& stage,int delta) {
@@ -407,6 +430,18 @@ bool HeroScreenNavigator::pointerUp(float x,float y,int id,const Stage& stage) {
         __android_log_print(ANDROID_LOG_INFO,"BrawlClientv36","Hero selection saved hero=%s skin=%s",character_.c_str(),skin_.c_str());return true;
     }
     if(canvas.hit("hero_screen_hud_bottom_left/btn_test",x,y)) {homeRequested_=true;return true;}
+    // Hero detail popups keep the original SC layouts (item_popup / star_powers_popup
+    // / hero_stat_details / emote_config_popup).
+    if(page_==Page::Hero && !current->skinPage) {
+        if(canvas.hit("hero_screen_hud_right/item_ph",x,y) ||
+           canvas.hit("hero_screen_center/button_brawler_quest",x,y)) {current->requestPopup(PopupKind::HeroGadgets,character_);return true;}
+        if(canvas.hit("hero_screen_hud_right/star_power_ph",x,y)) {current->requestPopup(PopupKind::HeroStarPowers,character_);return true;}
+        if(canvas.hit("hero_screen_hud_right/stats_box/button_info",x,y) ||
+           canvas.hit("hero_screen_hud_right/stats_box",x,y) ||
+           canvas.hit("hero_screen_hud_right/level_up_button",x,y)) {current->requestPopup(PopupKind::HeroStatDetails,character_);return true;}
+        if(canvas.hit("hero_screen_center/button_emote_config",x,y) ||
+           canvas.hit("hero_screen_center/button_emote_config_alt",x,y)) {current->requestPopup(PopupKind::EmoteConfig);return true;}
+    }
     return true;
 }
 bool HeroScreenNavigator::pointerCancel(int id) {if(pointer_!=id)return false;auto* current=detail();auto& canvas=current?current->canvas:list_->canvas;canvas.buttonAnimations.pointerCancel(id);pointer_=-1;return true;}

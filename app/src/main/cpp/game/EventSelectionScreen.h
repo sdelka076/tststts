@@ -3,6 +3,7 @@
 #include "EventCatalog.h"
 #include "HeroScreens.h"
 
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -24,6 +25,13 @@ public:
     bool back();
     std::string takeSelectedMode();
     bool takeHomeRequest();
+    // `button_info` on an event card opens event_info_popup for that GameModeVariation.
+    void setPopupSink(std::function<void(const PopupRequest&)> sink) { popupSink_ = std::move(sink); }
+    // The event list stops rebuilding its scene once settled, so a popup above it
+    // hands the overlay pass the page vertices explicitly.
+    bool renderOverPopup(const Stage& stage, float seconds, NativeFont* font,
+                         const TextField::Draw& textDraw, float pointSize,
+                         const PopupOverlaySink& sink);
 
 private:
     void setScroll(float offset);
@@ -46,5 +54,7 @@ private:
     int lastTimerSecond_ = -1;
     bool homeRequested_ = false;
     std::string selectedMode_;
+    std::function<void(const PopupRequest&)> popupSink_;
+    bool overlayRendered_ = false;
 };
 }
