@@ -1,0 +1,816 @@
+#include "battle/HeroRotation.h"
+#include "BattleScreen.h"
+
+#include "MovieClip.h"
+#include "ScAssetDecode.h"
+#include "Stage.h"
+#include "SupercellSWF.h"
+#include "TextField.h"
+
+#include <android/log.h>
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <limits>
+#include <utility>
+
+namespace titan {
+
+namespace {
+
+constexpr const char* kTag = "BrawlClientv36";
+constexpr std::array<std::uint8_t, 7> kWhite{255, 255, 255, 255, 0, 0, 0};
+
+bool loadSwf(std::string_view path, std::unique_ptr<SupercellSWF>& swf,
+             std::string& error) {
+    std::vector<std::uint8_t> bytes;
+    const std::string swfPath(path);
+    const std::string texturePath = swfPath.substr(0, swfPath.rfind(".sc")) + "_tex.sc";
+    if (!decodeScAsset(swfPath.c_str(), bytes, error)) return false;
+    auto candidate = std::make_unique<SupercellSWF>();
+    if (!candidate->loadInternal(bytes)) {
+        error = swfPath + ": " + candidate->error();
+        return false;
+    }
+    if (!decodeScAsset(texturePath.c_str(), bytes, error) || !candidate->loadTextureTags(bytes)) {
+        error = texturePath + ": " + (candidate->error().empty() ? error : candidate->error());
+        return false;
+    }
+    __android_log_print(ANDROID_LOG_INFO, kTag,
+        "Battle map SWF loaded path=%s exports=%zu clips=%zu textures=%zu",
+        swfPath.c_str(), candidate->exportNames().size(), candidate->movieClips().size(),
+        candidate->textures().size());
+    swf = std::move(candidate);
+    return true;
+}
+
+bool projectToPixel(const battle::BattleCameraMatrices& camera, int width, int height,
+                    float x, float y, float z, float& pixelX, float& pixelY) {
+    const auto& m = camera.viewProjection;
+    const float clipX = m[0] * x + m[4] * y + m[8] * z + m[12];
+    const float clipY = m[1] * x + m[5] * y + m[9] * z + m[13];
+    const float clipW = m[3] * x + m[7] * y + m[11] * z + m[15];
+    if (std::abs(clipW) < 0.000001f) return false;
+    pixelX = (clipX / clipW + 1.0f) * static_cast<float>(width) * 0.5f;
+    pixelY = (1.0f - clipY / clipW) * static_cast<float>(height) * 0.5f;
+    return std::isfinite(pixelX) && std::isfinite(pixelY);
+}
+
+}
+
+bool BattleScreen::enter(const battle::OriginalBattleAssets& assets,
+                         SupercellSWF& ui, const Stage& stage,
+                         const std::string& playerName,
+                         std::string_view mapName, std::string_view themeName,
+                         std::int32_t variation, std::string& error,
+                         const std::function<void(float)>& progress) {
+    exit();
+    if (progress) progress(0.0f);
+    playerName_ = playerName;
+    if (!assets.isLoaded()) {
+        error = "BattleScreen requires the original character and map CSV catalog";
+        return false;
+    }
+    assets_ = &assets;
+    uiResources_ = &ui;
+    if (!assets_->loadMap(mapName, map_, error) ||
+        !assets_->loadLocationTheme(themeName, locationTheme_, error)) {
+        exit();
+        return false;
+    }
+    if (!tileMapRenderer_.beginPrepare(map_, *assets_, locationTheme_, variation, error)) {
+        exit();
+        return false;
+    }
+    const auto& character = assets_->character();
+    std::vector<std::string> animationNames;
+    animationNames.reserve(5);
+    for (const std::string& animationName :
+         {character.idleAnimationName, character.walkAnimationName,
+          character.primaryAttackAnimation, character.primaryRecoilAnimation,
+          character.reloadAnimation}) {
+        if (!animationName.empty() &&
+            std::find(animationNames.begin(), animationNames.end(), animationName) ==
+                animationNames.end())
+            animationNames.push_back(animationName);
+    }
+    const std::size_t totalPreparationUnits =
+        9 + tileMapRenderer_.sceneCount() + animationNames.size();
+    std::size_t completedPreparationUnits = 2;
+    const auto reportProgress = [&]() {
+        if (progress) progress(static_cast<float>(completedPreparationUnits) /
+            static_cast<float>(totalPreparationUnits));
+    };
+    reportProgress();
+    if (!loadLevelResources(error)) {
+        exit();
+        return false;
+    }
+    ++completedPreparationUnits;
+    reportProgress();
+    canvasWidth_ = static_cast<float>(stage.logicalWidth());
+    canvasHeight_ = static_cast<float>(stage.logicalHeight());
+    screenWidth_ = stage.right();
+    screenHeight_ = stage.bottom();
+    stageScale_ = std::max(stage.scale(), 0.0001f);
+    if (locationTheme_.groundScw.empty() || locationTheme_.environmentScw.empty() ||
+        !groundScene_.load(locationTheme_.groundScw.c_str(), error) ||
+        !environmentScene_.load(locationTheme_.environmentScw.c_str(), error) ||
+        !groundRenderer_.prepare(groundScene_, error)) {
+        if (error.empty()) error = locationTheme_.name + " original GroundSCW or EnvironmentSCW is unavailable";
+        exit();
+        return false;
+    }
+    ++completedPreparationUnits;
+    reportProgress();
+    if (!environmentRenderer_.prepare(environmentScene_, error)) {
+        exit();
+        return false;
+    }
+    for (const auto* paths : {&locationTheme_.groundScws, &locationTheme_.environmentScws}) {
+        for (std::size_t index = 1; index < paths->size(); ++index) {
+            auto layer = std::make_unique<BackgroundLayer>();
+            if (!layer->scene.load((*paths)[index].c_str(), error) ||
+                !layer->renderer.prepare(layer->scene, error)) { exit(); return false; }
+            backgroundLayers_.push_back(std::move(layer));
+        }
+    }
+    ++completedPreparationUnits;
+    reportProgress();
+    collision_.prepare(map_, *assets_);
+    if (!attackSystem_.prepare(character, error)) {
+        exit();
+        return false;
+    }
+    ++completedPreparationUnits;
+    reportProgress();
+    while (!tileMapRenderer_.isPrepared()) {
+        if (!tileMapRenderer_.prepareNextScene(error)) {
+            exit();
+            return false;
+        }
+        ++completedPreparationUnits;
+        reportProgress();
+    }
+    if (!buildHud(ui, stage, error)) {
+        exit();
+        return false;
+    }
+    modeUi_.setSelectedVariation(variation);
+    ++completedPreparationUnits;
+    reportProgress();
+    animationScenes_.clear();
+    for (const std::string& animationName : animationNames) {
+        const auto animationPath = character.animationFiles.find(animationName);
+        if (animationPath == character.animationFiles.end()) {
+            error = "character skin configuration references missing animation " + animationName;
+            exit();
+            return false;
+        }
+        battle::SCWFileDecoder decoder;
+        if (!decoder.load(animationPath->second.c_str(), error)) {
+            exit();
+            return false;
+        }
+        animationScenes_.emplace(animationName, std::move(decoder));
+        ++completedPreparationUnits;
+        reportProgress();
+    }
+    std::unordered_map<std::string, const battle::SCWFileDecoder*> animationSources;
+    animationSources.reserve(animationScenes_.size());
+    for (const auto& [name, decoder] : animationScenes_)
+        animationSources.emplace(name, &decoder);
+    maxHitpoints_ = character.hitpoints;
+    moveSpeedCellsPerSecond_ = static_cast<float>(character.movementSpeed) /
+        static_cast<float>(battle::kLogicUnitsPerTile);
+    movementTelemetryElapsedSeconds_ = 0.0f;
+    movementTelemetryDistanceCells_ = 0.0f;
+    movementTelemetryMagnitudeSeconds_ = 0.0f;
+    bool spawnFound = false;
+    for (std::size_t y = map_.height(); y > 0 && !spawnFound; --y) {
+        const std::size_t row = y - 1;
+        for (std::size_t x = 0; x < map_.width; ++x) {
+            if (map_.cellAt(x, row) == ((variation == 12 || variation == 13) ? '0' : '1')) {
+                playerX_ = static_cast<float>(x) + 0.5f;
+                playerY_ = static_cast<float>(row) + 0.5f;
+                spawnX_ = playerX_;
+                spawnY_ = playerY_;
+                spawnFound = true;
+                break;
+            }
+        }
+    }
+    if (!spawnFound) {
+        error = map_.name + " contains no original player spawn marker";
+        exit();
+        return false;
+    }
+    const int spawnSubtileX = static_cast<int>(std::floor(
+        playerX_ * battle::kLogicSubtilesPerTile));
+    const int spawnSubtileY = static_cast<int>(std::floor(
+        playerY_ * battle::kLogicSubtilesPerTile));
+    const bool spawnPassable = collision_.isPassablePathFinder(1, spawnSubtileX,
+        spawnSubtileY, character.canWalkOverWater, false);
+    __android_log_print(ANDROID_LOG_INFO, kTag,
+        "Titan spawn marker map=%s variation=%d pos=(%.1f,%.1f) cell=%c passable=%d",
+        map_.name.c_str(), variation, playerX_, playerY_,
+        map_.cellAt(static_cast<std::size_t>(playerX_),
+                    static_cast<std::size_t>(playerY_)), spawnPassable ? 1 : 0);
+    std::string texturePath;
+    const auto texture = character.originalTextureFiles.find("BlueTexture");
+    if (texture != character.originalTextureFiles.end()) {
+        texturePath = texture->second;
+        if (!texturePath.starts_with("sc3d/")) texturePath = "sc3d/" + texturePath;
+        if (texturePath.ends_with(".pvr")) {
+            texturePath.replace(texturePath.size() - 4, 4, ".ktx");
+            __android_log_print(ANDROID_LOG_INFO, kTag,
+                "Battle texture loader followed Titan PVR-to-KTX fallback path=%s",
+                texturePath.c_str());
+        }
+    }
+    if (texturePath.empty() || !modelRenderer_.prepare(
+            assets_->modelScw(), assets_->characterMaterialsScw(), animationSources,
+            character.animationStartFrames, character.animationEndFrames,
+            character.animationSpeeds, character.animationTransitionInSeconds,
+            character.animationTransitionOutSeconds, character.animationLooping,
+            texturePath, character.modelScale, error, character.modelMeshes)) {
+        exit();
+        return false;
+    }
+    ++completedPreparationUnits;
+    reportProgress();
+    groundRenderer_.setCamera(&camera_);
+    modelRenderer_.configureAnimationLayers(character.animationPriorities,
+        character.animationAutoFadeSeconds);
+    environmentRenderer_.setCamera(&camera_);
+    for (auto& layer : backgroundLayers_) layer->renderer.setCamera(&camera_);
+    tileMapRenderer_.setCamera(&camera_);
+    cameraFollow_ = {};
+    cameraFollow_.update(0, playerX_, playerY_, canvasWidth_, canvasHeight_,
+        map_.width * battle::kLogicUnitsPerTile, map_.height() * battle::kLogicUnitsPerTile);
+    activeAnimation_ = character.idleAnimationName;
+    animationElapsedSeconds_ = 0.0f;
+    transitionFromAnimation_.clear();
+    transitionFromElapsedSeconds_ = 0.0f;
+    animationTransitionElapsedSeconds_ = 0.0f;
+    animationTransitionDurationSeconds_ = 0.0f;
+    logicPositionX_ = spawnX_;
+    logicPositionY_ = spawnY_;
+    facingRadians_ = 0.0f;
+    modelAngleDegrees_ = 0.0f;
+    targetAngleDegrees_ = 0;
+    loaded_ = true;
+    ++completedPreparationUnits;
+    reportProgress();
+    __android_log_print(ANDROID_LOG_INFO, kTag,
+        "BattleScreen entered map=%s size=%zux%zu theme=%s hero=%s speed=%d hitpoints=%d spawn=(%.1f,%.1f)",
+        map_.name.c_str(), map_.width, map_.height(), locationTheme_.name.c_str(),
+        character.characterName.c_str(), character.movementSpeed, maxHitpoints_,
+        playerX_, playerY_);
+    return true;
+}
+
+void BattleScreen::exit() {
+    loaded_ = false;
+    shadows_.reset();
+    requestHome_ = false;
+    buttonClick_ = false;
+    pointers_.clear();
+    tileMapRenderer_.reset();
+    hud_.reset();
+    attackSystem_.reset();
+    modeUi_.reset();
+    indicators_.reset();
+    attackPressed_ = false;
+    groundRenderer_.reset();
+    environmentRenderer_.reset();
+    backgroundLayers_.clear();
+    groundScene_ = {};
+    environmentScene_ = {};
+    levelResources_.reset();
+    modelRenderer_.reset();
+    animationScenes_.clear();
+    assets_ = nullptr;
+    uiResources_ = nullptr;
+    map_ = {};
+    locationTheme_ = {};
+    joystickX_ = joystickY_ = 0.0f;
+    attackJoystickX_ = attackJoystickY_ = 0.0f;
+    facingRadians_ = 0.0f;
+    modelAngleDegrees_ = 0.0f;
+    targetAngleDegrees_ = 0;
+    animationElapsedSeconds_ = 0.0f;
+    transitionFromAnimation_.clear();
+    transitionFromElapsedSeconds_ = 0.0f;
+    animationTransitionElapsedSeconds_ = 0.0f;
+    animationTransitionDurationSeconds_ = 0.0f;
+    logicPositionX_ = spawnX_;
+    logicPositionY_ = spawnY_;
+    playerX_ = static_cast<float>(spawnX_);
+    playerY_ = static_cast<float>(spawnY_);
+    activeAnimation_.clear();
+    moveJoystickCenterX_ = moveJoystickCenterY_ = moveJoystickRadius_ = moveJoystickTravel_ = 0.0f;
+    attackJoystickCenterX_ = attackJoystickCenterY_ = 0.0f;
+    moveJoystickBounds_ = {};
+    attackJoystickBounds_ = {};
+}
+
+void BattleScreen::resetMatchState() {
+    if (!loaded_) return;
+    pointers_.clear();
+    joystickX_ = joystickY_ = 0.0f;
+    attackJoystickX_ = attackJoystickY_ = 0.0f;
+    attackPressed_ = false;
+    attackSystem_.resetMatch();
+    requestHome_ = false;
+    buttonClick_ = false;
+    logicPositionX_ = spawnX_;
+    logicPositionY_ = spawnY_;
+    playerX_ = static_cast<float>(logicPositionX_);
+    playerY_ = static_cast<float>(logicPositionY_);
+    facingRadians_ = 0.0f;
+    modelAngleDegrees_ = 0.0f;
+    targetAngleDegrees_ = 0;
+    animationElapsedSeconds_ = 0.0f;
+    activeAnimation_ = assets_ ? assets_->character().idleAnimationName : std::string{};
+    transitionFromAnimation_.clear();
+    transitionFromElapsedSeconds_ = 0.0f;
+    animationTransitionElapsedSeconds_ = 0.0f;
+    animationTransitionDurationSeconds_ = 0.0f;
+    cameraFollow_ = {};
+    cameraFollow_.update(0.0f, playerX_, playerY_, canvasWidth_, canvasHeight_,
+        map_.width * battle::kLogicUnitsPerTile, map_.height() * battle::kLogicUnitsPerTile);
+}
+
+bool BattleScreen::loadLevelResources(std::string& error) {
+    return loadSwf("sc/level.sc", levelResources_, error);
+}
+
+bool BattleScreen::buildHud(SupercellSWF& ui, const Stage& stage, std::string& error) {
+    if (!modeUi_.create(ui, error) || !hud_.create(ui, stage, error) ||
+        !indicators_.create(ui, assets_->character(), playerName_, error)) return false;
+    moveJoystickCenterX_ = hud_.moveCenter()[0];
+    moveJoystickCenterY_ = hud_.moveCenter()[1];
+    moveJoystickRadius_ = hud_.stickRadius();
+    moveJoystickTravel_ = moveJoystickRadius_;
+    attackJoystickCenterX_ = hud_.attackCenter()[0];
+    attackJoystickCenterY_ = hud_.attackCenter()[1];
+    const auto bounds = [&](float x, float y) {
+        return std::array<float, 4>{x - moveJoystickRadius_, y - moveJoystickRadius_,
+                                    x + moveJoystickRadius_, y + moveJoystickRadius_};
+    };
+    moveJoystickBounds_ = bounds(moveJoystickCenterX_, moveJoystickCenterY_);
+    attackJoystickBounds_ = bounds(attackJoystickCenterX_, attackJoystickCenterY_);
+    return true;
+}
+
+bool BattleScreen::update(float deltaSeconds) {
+    if (!loaded_) return false;
+    const float delta = std::max(deltaSeconds, 0.0f);
+    groundRenderer_.advanceAnimation(delta);
+    environmentRenderer_.advanceAnimation(delta);
+    for (auto& layer : backgroundLayers_) layer->renderer.advanceAnimation(delta);
+    tileMapRenderer_.advanceAnimation(delta);
+    const float magnitude = std::sqrt(joystickX_ * joystickX_ + joystickY_ * joystickY_);
+    const auto& character = assets_->character();
+    attackSystem_.update(delta, playerX_, playerY_, [&](float sx, float sy, float& ex, float& ey) {
+        float logicX=ex*battle::kLogicUnitsPerTile, logicY=ey*battle::kLogicUnitsPerTile;
+        const bool hit=collision_.traceProjectile(sx*battle::kLogicUnitsPerTile,
+            sy*battle::kLogicUnitsPerTile,logicX,logicY,map_,*assets_,
+            character.primaryAttack.passesEnvironment, character.primaryAttack.piercesEnvironment);
+        ex=logicX/battle::kLogicUnitsPerTile; ey=logicY/battle::kLogicUnitsPerTile;
+        return hit;
+    });
+    indicators_.setAmmoCharge(attackSystem_.ammoCharge());
+    const double previousX = logicPositionX_;
+    const double previousY = logicPositionY_;
+    if (magnitude > 0.05f && delta > 0.0f) {
+        const float normalX = joystickX_ / magnitude;
+        const float normalY = joystickY_ / magnitude;
+        targetAngleDegrees_ = (90 - static_cast<int>(std::atan2(normalY, normalX) * 57.29577951308232f) + 360) % 360;
+        const double distance = static_cast<double>(moveSpeedCellsPerSecond_) * delta;
+        const double dx = static_cast<double>(normalX) * distance;
+        const double dy = static_cast<double>(normalY) * distance;
+        const int steps = std::max(1, static_cast<int>(std::ceil(
+            std::max(std::abs(dx), std::abs(dy)) * battle::kLogicSubtilesPerTile)));
+        for (int step = 0; step < steps; ++step) {
+            const double previousStepX = logicPositionX_;
+            const double previousStepY = logicPositionY_;
+            logicPositionX_ += dx / steps;
+            logicPositionY_ += dy / steps;
+            const auto& character = assets_->character();
+            const int subX = static_cast<int>(std::floor(
+                logicPositionX_ * battle::kLogicSubtilesPerTile));
+            const int subY = static_cast<int>(std::floor(
+                logicPositionY_ * battle::kLogicSubtilesPerTile));
+            if (!collision_.isPassablePathFinder(1, subX, subY,
+                    character.canWalkOverWater, false)) {
+                // Try each axis independently when a diagonal step meets a
+                // blocked tile. This lets the character slide along corners
+                // instead of snapping to the subtile center and getting stuck.
+                const int xOnly = static_cast<int>(std::floor(
+                    logicPositionX_ * battle::kLogicSubtilesPerTile));
+                const int yOnly = static_cast<int>(std::floor(
+                    previousStepY * battle::kLogicSubtilesPerTile));
+                const int xPrev = static_cast<int>(std::floor(
+                    previousStepX * battle::kLogicSubtilesPerTile));
+                const int yCandidate = static_cast<int>(std::floor(
+                    logicPositionY_ * battle::kLogicSubtilesPerTile));
+                const bool canSlideX = collision_.isPassablePathFinder(1, xOnly, yOnly,
+                    character.canWalkOverWater, false);
+                const bool canSlideY = collision_.isPassablePathFinder(1, xPrev, yCandidate,
+                    character.canWalkOverWater, false);
+                if (canSlideX && (!canSlideY || std::abs(dx) >= std::abs(dy))) {
+                    logicPositionY_ = previousStepY;
+                } else if (canSlideY) {
+                    logicPositionX_ = previousStepX;
+                } else {
+                    logicPositionX_ = previousStepX;
+                    logicPositionY_ = previousStepY;
+                }
+            }
+        }
+    }
+    playerX_ = static_cast<float>(logicPositionX_);
+    playerY_ = static_cast<float>(logicPositionY_);
+    const double movedX = logicPositionX_ - previousX;
+    const double movedY = logicPositionY_ - previousY;
+    const bool moved = movedX * movedX + movedY * movedY > 1e-12;
+    if (magnitude > 0.05f && delta > 0.0f) {
+        movementTelemetryElapsedSeconds_ += delta;
+        movementTelemetryDistanceCells_ += static_cast<float>(std::hypot(movedX, movedY));
+        movementTelemetryMagnitudeSeconds_ += magnitude * delta;
+        if (movementTelemetryElapsedSeconds_ >= 0.5f) {
+            const float elapsed = movementTelemetryElapsedSeconds_;
+            __android_log_print(ANDROID_LOG_INFO, kTag,
+                "Titan movement telemetry joystickMagnitude=%.3f requestedSpeed=%.0f actualSpeed=%.1f logic=(%.3f,%.3f)",
+                movementTelemetryMagnitudeSeconds_ / elapsed,
+                moveSpeedCellsPerSecond_ * battle::kLogicUnitsPerTile,
+                movementTelemetryDistanceCells_ / elapsed * battle::kLogicUnitsPerTile,
+                logicPositionX_, logicPositionY_);
+            movementTelemetryElapsedSeconds_ = 0.0f;
+            movementTelemetryDistanceCells_ = 0.0f;
+            movementTelemetryMagnitudeSeconds_ = 0.0f;
+        }
+    } else {
+        movementTelemetryElapsedSeconds_ = 0.0f;
+        movementTelemetryDistanceCells_ = 0.0f;
+        movementTelemetryMagnitudeSeconds_ = 0.0f;
+    }
+    const std::string& attackAnimation = attackSystem_.activeAttackAnimation();
+    const std::string baseAnimation = moved && !character.walkAnimationName.empty()
+        ? character.walkAnimationName : character.idleAnimationName;
+    if (baseAnimation != locomotionAnimation_) {
+        locomotionAnimation_ = baseAnimation;
+        locomotionElapsedSeconds_ = 0.0f;
+    }
+    locomotionElapsedSeconds_ += delta;
+    modelRenderer_.setLocomotionAnimation(locomotionAnimation_, locomotionElapsedSeconds_);
+    const std::string nextAnimation = !attackAnimation.empty() ? attackAnimation
+        : (!attackSystem_.activeReloadAnimation().empty()
+            ? attackSystem_.activeReloadAnimation() : baseAnimation);
+    if (nextAnimation != activeAnimation_) {
+        __android_log_print(ANDROID_LOG_INFO, kTag,
+            "Titan animation transition from=%s to=%s base=%s",
+            activeAnimation_.c_str(), nextAnimation.c_str(), baseAnimation.c_str());
+        transitionFromAnimation_ = activeAnimation_;
+        transitionFromElapsedSeconds_ = animationElapsedSeconds_;
+        animationTransitionElapsedSeconds_ = 0.0f;
+        const auto transitionOut = character.animationTransitionOutSeconds.find(activeAnimation_);
+        const auto transitionIn = character.animationTransitionInSeconds.find(nextAnimation);
+        const float outDuration = transitionOut == character.animationTransitionOutSeconds.end()
+            ? 0.0f : transitionOut->second;
+        const float inDuration = transitionIn == character.animationTransitionInSeconds.end()
+            ? 0.0f : transitionIn->second;
+        animationTransitionDurationSeconds_ = std::max(outDuration, inDuration);
+        activeAnimation_ = nextAnimation;
+        animationElapsedSeconds_ = 0.0f;
+        if (animationTransitionDurationSeconds_ <= 0.0f)
+            transitionFromAnimation_.clear();
+    }
+    animationElapsedSeconds_ += delta;
+    if (!transitionFromAnimation_.empty()) {
+        transitionFromElapsedSeconds_ += delta;
+        animationTransitionElapsedSeconds_ += delta;
+        if (animationTransitionElapsedSeconds_ >= animationTransitionDurationSeconds_) {
+            transitionFromAnimation_.clear();
+            animationTransitionElapsedSeconds_ = animationTransitionDurationSeconds_;
+        }
+    }
+    float firedX, firedY;
+    if (attackSystem_.takeFiredDirection(firedX, firedY)) {
+        targetAngleDegrees_ = (90 - static_cast<int>(std::atan2(firedY, firedX) *
+            57.29577951308232f) + 360) % 360;
+        __android_log_print(ANDROID_LOG_INFO, kTag,
+            "Titan attack facing committed angle=%d", targetAngleDegrees_);
+    }
+    modelAngleDegrees_ = battle::turnAngleTowards(modelAngleDegrees_, targetAngleDegrees_,
+        (moved ? 2500.0f : 1000.0f) * delta);
+    facingRadians_ = modelAngleDegrees_ * 0.017453292519943295f;
+    cameraFollow_.update(delta, playerX_, playerY_, canvasWidth_, canvasHeight_,
+        map_.width * battle::kLogicUnitsPerTile, map_.height() * battle::kLogicUnitsPerTile);
+    return true;
+}
+
+bool BattleScreen::isBlocked(float x, float y) const {
+    const bool walkOnWater = assets_ && assets_->character().canWalkOverWater;
+    return !collision_.isPassablePathFinder(1,
+        static_cast<int>(std::floor(x * battle::kLogicSubtilesPerTile)),
+        static_cast<int>(std::floor(y * battle::kLogicSubtilesPerTile)),
+        walkOnWater, false);
+}
+
+bool BattleScreen::resolvePathfinderPosition(double& x, double& y) const {
+    int logicX = static_cast<int>(std::lround(x * battle::kLogicUnitsPerTile));
+    int logicY = static_cast<int>(std::lround(y * battle::kLogicUnitsPerTile));
+    const int requestedX = logicX;
+    const int requestedY = logicY;
+    const auto& character = assets_->character();
+    collision_.ensurePathOk(1, logicX, logicY,
+                            character.canWalkOverWater, false);
+    if (logicX == requestedX && logicY == requestedY) return false;
+    x = static_cast<double>(logicX) / battle::kLogicUnitsPerTile;
+    y = static_cast<double>(logicY) / battle::kLogicUnitsPerTile;
+    return true;
+}
+
+void BattleScreen::setManualAimFromStage(float stageX, float stageY) {
+    if (!assets_) return;
+    const float inputX = stageX - attackJoystickCenterX_;
+    const float inputY = stageY - attackJoystickCenterY_;
+    const float radius = std::max(moveJoystickRadius_, 1.0f);
+    attackJoystickX_ = inputX / radius;
+    attackJoystickY_ = inputY / radius;
+    const float stickMagnitude = std::hypot(attackJoystickX_, attackJoystickY_);
+    if (stickMagnitude > 1.0f) {
+        attackJoystickX_ /= stickMagnitude;
+        attackJoystickY_ /= stickMagnitude;
+    }
+    // BattleScreen constructor's original threshold in stage coordinates.
+    const float threshold = 105.0f / (canvasWidth_ / canvasHeight_ + 1.0f);
+    const bool manual = std::hypot(inputX,inputY) >= threshold;
+    attackSystem_.setManualAiming(manual);
+    if (!manual) {
+        const float angle=targetAngleDegrees_ * 0.017453292519943295f;
+        attackSystem_.setAim(std::sin(angle), std::cos(angle));
+        return;
+    }
+    const float z = 0.0f;
+    float baseX = 0.0f, baseY = 0.0f, xX = 0.0f, xY = 0.0f,
+          yX = 0.0f, yY = 0.0f;
+    if (!projectToPixel(camera_, screenWidth_, screenHeight_,
+            playerX_ * battle::kLogicUnitsPerTile,
+            -playerY_ * battle::kLogicUnitsPerTile, z, baseX, baseY)) return;
+    if (!projectToPixel(camera_, screenWidth_, screenHeight_,
+            (playerX_ + 1.0f) * battle::kLogicUnitsPerTile,
+            -playerY_ * battle::kLogicUnitsPerTile, z, xX, xY) ||
+        !projectToPixel(camera_, screenWidth_, screenHeight_,
+            playerX_ * battle::kLogicUnitsPerTile,
+            -(playerY_ + 1.0f) * battle::kLogicUnitsPerTile, z, yX, yY)) return;
+    const float inverseScale = 1.0f / std::max(stageScale_, 0.0001f);
+    const float axisXX = (xX - baseX) * inverseScale;
+    const float axisXY = (xY - baseY) * inverseScale;
+    const float axisYX = (yX - baseX) * inverseScale;
+    const float axisYY = (yY - baseY) * inverseScale;
+    const float determinant = axisXX * axisYY - axisYX * axisXY;
+    if (std::abs(determinant) <= 0.000001f) return;
+    const float aimX = (inputX * axisYY - axisYX * inputY) / determinant;
+    const float aimY = (axisXX * inputY - inputX * axisXY) / determinant;
+    attackSystem_.setAim(aimX, aimY);
+}
+
+float BattleScreen::animationTransitionWeight() const {
+    if (transitionFromAnimation_.empty() || animationTransitionDurationSeconds_ <= 0.0f)
+        return 1.0f;
+    return std::clamp(animationTransitionElapsedSeconds_ /
+        animationTransitionDurationSeconds_, 0.0f, 1.0f);
+}
+
+bool BattleScreen::pointerDown(float stageX, float stageY, std::int32_t touchId) {
+    if (!loaded_) return false;
+    PointerState state;
+    if (hud_.hitExitButton(stageX, stageY)) {
+        state.control = 1;
+        state.inside = true;
+        pointers_[touchId] = state;
+        hud_.exitPointerDown(touchId, stageX, stageY);
+        return true;
+    }
+    const auto insideBounds = [stageX, stageY](const std::array<float, 4>& bounds) {
+        return stageX >= bounds[0] && stageX <= bounds[2] &&
+               stageY >= bounds[1] && stageY <= bounds[3];
+    };
+    if (insideBounds(attackJoystickBounds_)) {
+        state.originX = attackJoystickCenterX_;
+        state.originY = attackJoystickCenterY_;
+        attackPressed_ = true;
+        state.control = 3;
+        state.inside = true;
+        pointers_[touchId] = state;
+        setManualAimFromStage(stageX, stageY);
+        attackSystem_.press();
+        return true;
+    }
+    const float joystickAreaWidth = assets_
+        ? static_cast<float>(assets_->joystickAreaWidth()) : 0.0f;
+    const bool inMoveArea = stageX >= 0.0f &&
+        stageX <= std::max(moveJoystickBounds_[2], joystickAreaWidth) &&
+        stageY >= std::min(moveJoystickBounds_[1], canvasHeight_ - joystickAreaWidth) &&
+        stageY <= canvasHeight_;
+    if (insideBounds(moveJoystickBounds_) || inMoveArea) {
+        state.control = 2;
+        state.originX = moveJoystickCenterX_;
+        state.originY = moveJoystickCenterY_;
+        pointers_[touchId] = state;
+        pointerMove(stageX, stageY, touchId);
+        return true;
+    }
+    return false;
+}
+
+bool BattleScreen::pointerMove(float stageX, float stageY, std::int32_t touchId) {
+    const auto found = pointers_.find(touchId);
+    if (found == pointers_.end()) return false;
+    if (found->second.control == 1) {
+        found->second.inside = hud_.hitExitButton(stageX, stageY);
+        hud_.exitPointerMove(touchId, stageX, stageY);
+        return true;
+    }
+    if (found->second.control == 2) {
+        const float radius = std::max(moveJoystickRadius_, 1.0f);
+        float x = std::clamp((stageX - found->second.originX) / radius, -1.0f, 1.0f);
+        float y = std::clamp((stageY - found->second.originY) / radius, -1.0f, 1.0f);
+        const float magnitude = std::hypot(x, y);
+        if (magnitude > 1.0f) {
+            x /= magnitude;
+            y /= magnitude;
+        }
+        joystickX_ = x;
+        joystickY_ = y;
+        found->second.inside = true;
+        return true;
+    }
+    if (found->second.control == 3) {
+        setManualAimFromStage(stageX, stageY);
+        found->second.inside = true;
+        return true;
+    }
+    return false;
+}
+
+bool BattleScreen::pointerUp(float stageX, float stageY, std::int32_t touchId) {
+    const auto found = pointers_.find(touchId);
+    if (found == pointers_.end()) return false;
+    const int control = found->second.control;
+    pointers_.erase(found);
+    if (control == 1) {
+        if (hud_.exitPointerUp(touchId, stageX, stageY)) {
+            buttonClick_ = true;
+            requestHome();
+        }
+        return true;
+    }
+    if (control == 2) {
+        joystickX_ = joystickY_ = 0.0f;
+        return true;
+    }
+    if (control == 3) {
+        attackPressed_ = false;
+        attackJoystickX_ = attackJoystickY_ = 0.0f;
+        attackSystem_.release();
+        return true;
+    }
+    return true;
+}
+
+bool BattleScreen::pointerCancel(std::int32_t touchId) {
+    const auto found = pointers_.find(touchId);
+    if (found == pointers_.end()) return false;
+    if (found->second.control == 1) hud_.exitPointerCancel(touchId);
+    if (found->second.control == 2) joystickX_ = joystickY_ = 0.0f;
+    if (found->second.control == 3) {
+        attackPressed_ = false;
+        attackJoystickX_ = attackJoystickY_ = 0.0f;
+        attackSystem_.cancel();
+    }
+    pointers_.erase(found);
+    return true;
+}
+
+bool BattleScreen::backButtonPressed() {
+    if (!loaded_) return false;
+    requestHome();
+    return true;
+}
+
+void BattleScreen::requestHome() { requestHome_ = true; }
+
+bool BattleScreen::consumeButtonClick() {
+    return std::exchange(buttonClick_, false);
+}
+
+bool BattleScreen::consumeHomeRequest() {
+    const bool request = requestHome_;
+    requestHome_ = false;
+    return request;
+}
+
+bool BattleScreen::render(const Stage& stage, float deltaSeconds,
+                          const HomeScreen::Submit& submit, NativeFont* font,
+                          const TextField::Draw& textDraw, float pointSize) {
+    if (!loaded_ || !submit) return false;
+    canvasWidth_ = static_cast<float>(stage.logicalWidth());
+    canvasHeight_ = static_cast<float>(stage.logicalHeight());
+    screenWidth_ = stage.right();
+    screenHeight_ = stage.bottom();
+    stageScale_ = std::max(stage.scale(), 0.0001f);
+    const float mapWidth = map_.width * battle::kLogicUnitsPerTile;
+    const float mapHeight = map_.height() * battle::kLogicUnitsPerTile;
+    camera_ = battle::BattleSceneCamera::create(stage.right(), stage.bottom(), mapWidth, mapHeight,
+        cameraFollow_.tileX(), cameraFollow_.tileY());
+    attackSystem_.renderAim(stage, camera_, playerX_, playerY_, submit,
+        [&](float sx,float sy,float& ex,float& ey) {
+            float lx=ex*battle::kLogicUnitsPerTile,ly=ey*battle::kLogicUnitsPerTile;
+            const auto& attack=assets_->character().primaryAttack;
+            const bool hit=collision_.traceProjectile(sx*battle::kLogicUnitsPerTile,
+                sy*battle::kLogicUnitsPerTile,lx,ly,map_,*assets_,attack.passesEnvironment,attack.piercesEnvironment,0);
+            ex=lx/battle::kLogicUnitsPerTile;ey=ly/battle::kLogicUnitsPerTile;return hit;
+        });
+    if (!indicators_.render(stage, playerX_, playerY_, mapWidth, mapHeight, true,
+            deltaSeconds, submit, font, textDraw, pointSize, camera_) ||
+        !indicators_.render(stage, playerX_, playerY_, mapWidth, mapHeight, false,
+            deltaSeconds, submit, font, textDraw, pointSize, camera_) ||
+        !modeUi_.render(stage, deltaSeconds, submit, font, textDraw, pointSize)) return false;
+    if (!attackSystem_.render(stage, camera_, deltaSeconds, submit, font,
+                              textDraw, pointSize)) return false;
+    const bool moving = std::any_of(pointers_.begin(), pointers_.end(), [](const auto& entry) {
+        return entry.second.control == 2;
+    });
+    return hud_.render(deltaSeconds, joystickX_, joystickY_, moving,
+                       attackJoystickX_, attackJoystickY_, attackPressed_,
+                       submit, font, textDraw, pointSize);
+}
+
+bool BattleScreen::renderWorld(int width, int height) {
+    if (!loaded_) return false;
+    const float mapWidth = map_.width * battle::kLogicUnitsPerTile;
+    const float mapHeight = map_.height() * battle::kLogicUnitsPerTile;
+    if (!shadows_.prepared()) {
+        std::array<float, 3> minimum{INFINITY, INFINITY, INFINITY};
+        std::array<float, 3> maximum{-INFINITY, -INFINITY, -INFINITY};
+        groundRenderer_.growBounds(minimum, maximum);
+        environmentRenderer_.growBounds(minimum, maximum);
+        for (auto& layer : backgroundLayers_) layer->renderer.growBounds(minimum, maximum);
+        tileMapRenderer_.growBounds(minimum, maximum);
+        if (!shadows_.prepare(minimum, maximum, width, height)) return false;
+        shadows_.beginStatic();
+        bool success = groundRenderer_.renderShadow(shadows_) && environmentRenderer_.renderShadow(shadows_) &&
+            tileMapRenderer_.renderShadow(shadows_);
+        for (auto& layer : backgroundLayers_) success = layer->renderer.renderShadow(shadows_) && success;
+        shadows_.finish();
+        if (!success) return false;
+        groundRenderer_.setShadows(&shadows_);
+        environmentRenderer_.setShadows(&shadows_);
+        for (auto& layer : backgroundLayers_) layer->renderer.setShadows(&shadows_);
+        tileMapRenderer_.setShadows(&shadows_);
+    }
+    shadows_.beginDynamic();
+    const bool shadowSuccess = modelRenderer_.renderShadow(shadows_, playerX_, playerY_,
+        animationElapsedSeconds_, facingRadians_, activeAnimation_, transitionFromAnimation_,
+        transitionFromElapsedSeconds_, animationTransitionWeight());
+    shadows_.finish();
+    if (!shadowSuccess) return false;
+    if (!groundRenderer_.render(width, height, mapWidth, mapHeight, playerX_, playerY_) ||
+        !environmentRenderer_.render(width, height, mapWidth, mapHeight, playerX_, playerY_, false)) return false;
+    for (auto& layer : backgroundLayers_)
+        if (!layer->renderer.render(width, height, mapWidth, mapHeight, playerX_, playerY_, false)) return false;
+    return tileMapRenderer_.render(width, height, mapWidth, mapHeight, playerX_, playerY_);
+}
+
+bool BattleScreen::renderModel(int width, int height) {
+    return loaded_ && modelRenderer_.renderCamera(width, height, camera_,
+        playerX_, playerY_, animationElapsedSeconds_, facingRadians_, activeAnimation_,
+        1.6f * height / 576.0f, true, transitionFromAnimation_, transitionFromElapsedSeconds_,
+        animationTransitionWeight());
+}
+
+bool BattleScreen::isLoaded() const { return loaded_; }
+const SupercellSWF* BattleScreen::levelResources() const { return levelResources_.get(); }
+const SupercellSWF* BattleScreen::attackResources(std::uint8_t resourceBank) const {
+    return attackSystem_.resources(resourceBank);
+}
+std::vector<battle::BattleSoundEvent> BattleScreen::takeSoundEvents() {
+    return attackSystem_.takeSoundEvents();
+}
+void BattleScreen::setModeUIDisplayMode(battle::BattleModeUI::DisplayMode mode) {
+    modeUi_.setDisplayMode(mode);
+}
+void BattleScreen::setModeUISelectedVariation(std::int32_t variation) {
+    modeUi_.setSelectedVariation(variation);
+}
+bool BattleScreen::setModeUIModuleEnabled(std::int32_t variation, bool enabled) {
+    return modeUi_.setModuleEnabled(variation, enabled);
+}
+
+}

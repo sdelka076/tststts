@@ -1,0 +1,152 @@
+#pragma once
+
+#include "game/OfflineGameRuntime.h"
+#include "battle/SCWSkinnedModelRenderer.h"
+#include "battle/SCWSceneRenderer.h"
+#include "battle/OriginalBattleAssets.h"
+#include "battle/BattleAttackSystem.h"
+#include "battle/OriginalTileMapRenderer.h"
+#include "battle/CombatHUD.h"
+#include "battle/BattleModeUI.h"
+#include "battle/CharacterIndicators.h"
+#include "battle/LogicTileCollision.h"
+
+#include <array>
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+class MovieClip;
+class NativeFont;
+class SupercellSWF;
+class Stage;
+class TextField;
+class Shape;
+
+namespace titan {
+
+class BattleScreen {
+public:
+    bool enter(const battle::OriginalBattleAssets& assets,
+               SupercellSWF& ui,
+               const Stage& stage, const std::string& playerName,
+               std::string_view mapName, std::string_view themeName,
+               std::int32_t variation, std::string& error,
+               const std::function<void(float)>& progress = {});
+    void exit();
+    bool update(float deltaSeconds);
+    bool pointerDown(float stageX, float stageY, std::int32_t touchId);
+    bool pointerMove(float stageX, float stageY, std::int32_t touchId);
+    bool pointerUp(float stageX, float stageY, std::int32_t touchId);
+    bool pointerCancel(std::int32_t touchId);
+    bool backButtonPressed();
+    bool consumeHomeRequest();
+    bool consumeButtonClick();
+    bool render(const Stage& stage, float deltaSeconds,
+                const HomeScreen::Submit& submit, NativeFont* font,
+                const TextField::Draw& textDraw, float pointSize);
+    bool renderModel(int width, int height);
+    bool renderWorld(int width, int height);
+    bool isLoaded() const;
+    const SupercellSWF* levelResources() const;
+    void setModeUIDisplayMode(battle::BattleModeUI::DisplayMode mode);
+    void setModeUISelectedVariation(std::int32_t variation);
+    bool setModeUIModuleEnabled(std::int32_t variation, bool enabled);
+    const SupercellSWF* attackResources(std::uint8_t resourceBank) const;
+    std::vector<battle::BattleSoundEvent> takeSoundEvents();
+
+private:
+    friend class GameStateManager;
+
+    struct PointerState {
+        int control = 0;
+        bool inside = false;
+        float originX = 0.0f;
+        float originY = 0.0f;
+    };
+
+    bool isBlocked(float x, float y) const;
+    bool resolvePathfinderPosition(double& x, double& y) const;
+    float animationTransitionWeight() const;
+    bool buildHud(SupercellSWF& ui, const Stage& stage, std::string& error);
+    bool loadLevelResources(std::string& error);
+    void setManualAimFromStage(float stageX, float stageY);
+    void resetMatchState();
+    void requestHome();
+
+    const battle::OriginalBattleAssets* assets_ = nullptr;
+    SupercellSWF* uiResources_ = nullptr;
+    battle::OriginalMap map_;
+    battle::LogicTileCollision collision_;
+    battle::LocationThemeAssets locationTheme_;
+    battle::SCWSkinnedModelRenderer modelRenderer_;
+    battle::SCWFileDecoder groundScene_;
+    battle::SCWFileDecoder environmentScene_;
+    std::unordered_map<std::string, battle::SCWFileDecoder> animationScenes_;
+    battle::BattleCameraFollow cameraFollow_;
+    battle::BattleCameraMatrices camera_;
+    battle::SceneShadowMap shadows_;
+    battle::SCWSceneRenderer groundRenderer_;
+    battle::SCWSceneRenderer environmentRenderer_;
+    struct BackgroundLayer {
+        battle::SCWFileDecoder scene;
+        battle::SCWSceneRenderer renderer;
+    };
+    std::vector<std::unique_ptr<BackgroundLayer>> backgroundLayers_;
+    battle::OriginalTileMapRenderer tileMapRenderer_;
+    std::unique_ptr<SupercellSWF> levelResources_;
+    battle::CombatHUD hud_;
+    battle::BattleAttackSystem attackSystem_;
+    battle::BattleModeUI modeUi_;
+    battle::CharacterIndicators indicators_;
+    std::unordered_map<std::int32_t, PointerState> pointers_;
+    double spawnX_ = 8.0;
+    double spawnY_ = 24.0;
+    double logicPositionX_ = 8.0;
+    double logicPositionY_ = 24.0;
+    float playerX_ = 8.0f;
+    float playerY_ = 24.0f;
+    float facingRadians_ = 0.0f;
+    float modelAngleDegrees_ = 0.0f;
+    int targetAngleDegrees_ = 0;
+    float animationElapsedSeconds_ = 0.0f;
+    std::string locomotionAnimation_;
+    float locomotionElapsedSeconds_ = 0.0f;
+    std::string transitionFromAnimation_;
+    float transitionFromElapsedSeconds_ = 0.0f;
+    float animationTransitionElapsedSeconds_ = 0.0f;
+    float animationTransitionDurationSeconds_ = 0.0f;
+    float joystickX_ = 0.0f;
+    float joystickY_ = 0.0f;
+    float attackJoystickX_ = 0.0f;
+    float attackJoystickY_ = 0.0f;
+    float moveJoystickCenterX_ = 0.0f;
+    float moveJoystickCenterY_ = 0.0f;
+    float moveJoystickRadius_ = 0.0f;
+    float moveJoystickTravel_ = 0.0f;
+    float attackJoystickCenterX_ = 0.0f;
+    float attackJoystickCenterY_ = 0.0f;
+    std::array<float, 4> moveJoystickBounds_{};
+    std::array<float, 4> attackJoystickBounds_{};
+    float canvasWidth_ = 1024.0f;
+    float canvasHeight_ = 576.0f;
+    int screenWidth_ = 1024;
+    int screenHeight_ = 576;
+    float stageScale_ = 1.0f;
+    float moveSpeedCellsPerSecond_ = 0.0f;
+    float movementTelemetryElapsedSeconds_ = 0.0f;
+    float movementTelemetryDistanceCells_ = 0.0f;
+    float movementTelemetryMagnitudeSeconds_ = 0.0f;
+    int maxHitpoints_ = 0;
+    std::string activeAnimation_;
+    std::string playerName_;
+    bool attackPressed_ = false;
+    bool loaded_ = false;
+    bool requestHome_ = false;
+    bool buttonClick_ = false;
+};
+
+}
