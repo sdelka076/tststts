@@ -56,6 +56,25 @@ std::string rankNameFor(int rankIndex) {
     return popupLoc(ranks[idx].tid, "Ranked");
 }
 
+// Titan text fields are platform inputs: the popup asks for a value, the JNI
+// layer shows the field and the result lands back here. `onValue` runs with the
+// typed text so the caller can store it and refresh its own panel.
+bool promptForText(PopupManager& manager, const PopupContext& context, const std::string& hint,
+                   int maxLength, std::function<void(const std::string&)> onValue) {
+    if (!onValue) return false;
+    // The callback outlives this frame, so the context is stored by value: it only
+    // holds references to the loaded SWFs/avatar/stage, which live as long as the
+    // popup stack. `manager` belongs to GameStateManager and is safe too.
+    const PopupContext ctx = context;
+    titan::setTextEntryCallback([&manager, ctx, onValue](const std::string& value) {
+        if (value.empty()) return;
+        onValue(value);
+        manager.refresh(ctx);
+    });
+    titan::requestTextEntry(hint, maxLength);
+    return true;
+}
+
 std::string shortTrophies(int value) {
     return std::to_string(std::max(0, value));
 }
@@ -97,10 +116,17 @@ public:
             if (canvas.hit(club_, "edit_button", x, y)) return manager.open({PopupKind::ClanSettings}, ctx);
             if (canvas.hit(club_, "badge_ph", x, y)) return manager.open({PopupKind::ClanBadgeSelect}, ctx);
             if (canvas.hit(club_, "mail_button", x, y)) return manager.open({PopupKind::ClubMail}, ctx);
-            if (canvas.hit(club_, "search_button", x, y)) {
+            if (canvas.hit(club_, "search_button", x, y) ||
+                canvas.hit(club_, "refresh_button", x, y)) {
+                std::string err;
+                refresh(manager, ctx);
                 return manager.pushGenericDialog(ctx, "FIND A CLUB",
-                    "Searching for clubs matching your Trophies... " +
-                    std::to_string(acc.recommendedClubs.size()) + " clubs found!");
+                    std::to_string(acc.recommendedClubs.size()) +
+                    " clubs found for " + acc.countryName + "!");
+            }
+            if (canvas.hit(club_, "create_button", x, y) ||
+                canvas.hit(club_, "create_txt", x, y)) {
+                return createClub(manager, ctx);
             }
             if (canvas.hit(club_, "invite", x, y) || canvas.hit(club_, "button_share", x, y)) {
                 return manager.open({PopupKind::FriendsOnline}, ctx);
@@ -117,6 +143,9 @@ public:
             }
             if (canvas.hit(club_, "request_join_button", x, y) || canvas.hit(club_, "join_button", x, y)) {
                 return manager.pushGenericDialog(ctx, "JOIN CLUB", "Request sent to " + acc.ownClub.name + "!");
+            }
+            if (canvas.hit(club_, "chat_button", x, y)) {
+                return manager.open({PopupKind::Chat, {}, {}, 0}, ctx);
             }
         }
 
@@ -146,6 +175,27 @@ public:
             if (entry.container && canvas.hit(entry.container, "button_teamup", x, y)) {
                 return manager.open({PopupKind::TeamUp}, ctx);
             }
+            if (entry.payload.starts_with("club:")) {
+                const int idx = entry.index;
+                if (idx >= 0 && idx < static_cast<int>(acc.recommendedClubs.size())) {
+                    const ClubListingData listing = acc.recommendedClubs[static_cast<std::size_t>(idx)];
+                    if (acc.trophies < listing.minTrophies) {
+                        return manager.pushGenericDialog(ctx,
+                            popupLoc("TID_CLAN_JOIN_TITLE", "JOIN CLUB"),
+                            listing.name + " requires " + std::to_string(listing.minTrophies) +
+                            " Trophies. You have " + std::to_string(acc.trophies) + ".");
+                    }
+                    acc.ownClub = listing;
+                    acc.ownClub.members = std::min(30, listing.members + 1);
+                    acc.inClub = true;
+                    acc.clubChat.push_back({"System", "Welcome to " + listing.name + "!", "now", false});
+                    ++acc.revision;
+                    refresh(manager, ctx);
+                    return manager.pushGenericDialog(ctx,
+                        popupLoc("TID_CLAN_JOIN_TITLE", "JOIN CLUB"),
+                        "You joined " + listing.name + " (" + listing.tag + ")!");
+                }
+            }
             if (entry.payload.starts_with("req:")) {
                 const int idx = entry.index;
                 if (idx >= 0 && idx < static_cast<int>(acc.friendRequests.size())) {
@@ -174,6 +224,36 @@ public:
     }
 
 private:
+    // Creating a club follows Titan: ask for the name, then for the description,
+    // then put the account into that club with itself as the only member.
+    bool createClub(PopupManager& manager, const PopupContext& ctx) {
+        auto& acc = PopupAccountState::instance();
+        const auto& badges = PopupDataCatalog::instance().clubBadges();
+        const std::string badge = badges.empty() ? std::string("clan_badge_01_01")
+            : badges[static_cast<std::size_t>(acc.revision) % badges.size()].exportName;
+        return promptForText(manager, ctx,
+            popupLoc("TID_CLAN_INFO_NAME", "CLUB NAME"), 24,
+            [this, &manager, ctx, badge](const std::string& name) {
+                auto& account = PopupAccountState::instance();
+                account.ownClub.name = name;
+                account.ownClub.tag = "#" + std::to_string(100000 + (account.revision * 7919) % 899999);
+                account.ownClub.desc = "New club created in BrawlClient v36";
+                account.ownClub.badgeExport = badge;
+                account.ownClub.countryCode = account.countryCode;
+                account.ownClub.members = 1;
+                account.ownClub.trophies = account.trophies;
+                account.ownClub.typeIndex = 0;
+                account.ownClub.familyFriendly = true;
+                account.inClub = true;
+                account.clubChat.clear();
+                account.clubChat.push_back({"System", "You created " + name + ". INVITE friends!", "now", false});
+                ++account.revision;
+                manager.refresh(ctx);
+                manager.pushGenericDialog(ctx, "CLUB CREATED",
+                    name + " is ready! Tap the badge to change it, or open chat to talk to your club.");
+            });
+    }
+
     bool rebuild(PopupManager&, const PopupContext& ctx, std::string& error) {
         canvas = PopupCanvas{};
         scrollViewport_ = ClippedSprite{};
@@ -424,7 +504,8 @@ private:
 
 class ClanSettingsPopup final : public TitanPopup {
 public:
-    bool enter(PopupManager&, const PopupContext& ctx, std::string& error) override {
+    bool enter(PopupManager& manager, const PopupContext& ctx, std::string& error) override {
+        canvas = PopupCanvas{};
         panel_ = canvas.addCentered(ctx.ui, "band_settings", 1, ctx.stage, 3, error, 24.0f, 24.0f);
         if (!panel_ || !panel_->movieClip()) return false;
         auto& acc = PopupAccountState::instance();
@@ -452,6 +533,13 @@ public:
                           acc.ownClub.familyFriendly);
         popupReplaceIcon(*root, "badge", ctx.ui, acc.ownClub.badgeExport);
         return true;
+    }
+
+    void refresh(PopupManager& manager, const PopupContext& ctx) override {
+        // A typed club name / description has to land in the field right away, so
+        // the whole panel is rebuilt and re-filled from the account state.
+        std::string error;
+        static_cast<void>(enter(manager, ctx, error));
     }
 
     bool onTap(PopupManager& manager, const PopupContext& ctx, float x, float y) override {
@@ -482,6 +570,22 @@ public:
             ++acc.revision;
             refresh(manager, ctx);
             return true;
+        }
+        if (canvas.hit(panel_, "name_txt", x, y)) {
+            return promptForText(manager, ctx,
+                popupLoc("TID_CLAN_INFO_NAME", "CLUB NAME"), 24,
+                [&acc](const std::string& value) {
+                    acc.ownClub.name = value;
+                    ++acc.revision;
+                });
+        }
+        if (canvas.hit(panel_, "desc_txt", x, y)) {
+            return promptForText(manager, ctx,
+                popupLoc("TID_CLAN_INFO_DESC", "DESCRIPTION"), 60,
+                [&acc](const std::string& value) {
+                    acc.ownClub.desc = value;
+                    ++acc.revision;
+                });
         }
         if (canvas.hit(panel_, "save_button", x, y)) {
             acc.ownClub.countryCode = acc.countryCode;
@@ -711,7 +815,13 @@ public:
                 return manager.pushGenericDialog(ctx, "TEAM CODE SHARED",
                     "Team code " + acc.teamCode + " copied to clipboard!");
             }
-            if (canvas.hit(root_, "area", x, y) || canvas.hit(root_, "area_small", x, y)) {
+            if (canvas.hit(root_, "area", x, y)) {
+                return promptForText(manager, ctx,
+                    tab_ == 0 ? popupLoc("TID_CHAT_CLUB_PLACEHOLDER", "Message your club")
+                              : popupLoc("TID_CHAT_TEAM_PLACEHOLDER", "Message your team"),
+                    64, [this](const std::string& text) { sendMessage(text); });
+            }
+            if (canvas.hit(root_, "area_small", x, y)) {
                 return manager.pushGenericDialog(ctx, "QUICK CHAT",
                     "Choose a quick message:\n• Let's play!\n• Good game!\n• Need backup!\n• Well played!");
             }
@@ -1126,11 +1236,13 @@ public:
     bool onTap(PopupManager& manager, const PopupContext& ctx, float x, float y) override {
         if (!panel_) return false;
         if (canvas.hit(panel_, "team_code_input", x, y)) {
-            static const char* codes[] = {"X7BQ92", "K4LM08", "Q9ZP31", "T2WN76"};
-            codeIndex_ = (codeIndex_ + 1) % 4;
-            code_ = codes[codeIndex_];
-            popupSetText(panel_->movieClip(), "team_code_input/teamcode_txt", code_, true);
-            return true;
+            return promptForText(manager, ctx,
+                popupLoc("TID_TEAM_CODE", "TEAM CODE"), 8,
+                [this](const std::string& value) {
+                    code_ = value;
+                    std::transform(code_.begin(), code_.end(), code_.begin(),
+                        [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
+                });
         }
         if (canvas.hit(panel_, "join_button", x, y)) {
             auto& acc = PopupAccountState::instance();
@@ -1329,13 +1441,109 @@ public:
         }
         const int hit = scrollEntryAt(x, y);
         if (hit >= 0 && hit < static_cast<int>(scrollEntries_.size())) {
-            return manager.pushGenericDialog(ctx, "PLAYER PROFILE",
-                scrollEntries_[static_cast<std::size_t>(hit)].payload);
+            const auto& entry = scrollEntries_[static_cast<std::size_t>(hit)];
+            if (entry.index < 0) return true; // own position / dividers
+            PopupRequest request(PopupKind::LeaderboardProfile);
+            request.intParam = entry.index;
+            request.primaryParam = leagueMode_ ? "league"
+                : (tab_ == 1 ? "clubs" : (tab_ == 2 ? "brawlers" : "players"));
+            request.secondaryParam = std::to_string(heroIndex_);
+            return manager.open(request, ctx);
         }
         return false;
     }
 
 private:
+    // Believable top lists. Titan fills the leaderboard with the real top player
+    // names of the region, so we keep the well known pro tags but give every row
+    // a full profile (club, tag, wins, ranked medal, icon, brawler) instead of a
+    // bare name + score. The list is deterministic per mode/region so it does
+    // not shuffle on every rebuild.
+    std::vector<LeaderboardEntryData> buildRoster(const PopupContext& ctx,
+                                                  const std::vector<CatalogHero>& heroes) const {
+        static const char* kProNames[] = {
+            "Hyra", "Eqwaak", "MMA", "Sitetampo", "Tensai", "Symantec", "CryingMan",
+            "SpenLC", "Tom", "KairosTime", "Lex", "BrawlV36", "Gurge", "Rzm64",
+            "TwistiTwik", "Joker", "Skrapi", "Bobby", "Sunny", "Drage"
+        };
+        static const char* kClubs[] = {
+            "Tribe Gaming", "SK Gaming", "Navi Esports", "ZETA Division", "Team Queso",
+            "Nova Esports", "FUT Esports", "STMN", "Reply Totem", "Chasmac"
+        };
+        static const char* kTags[] = {
+            "#2PP9RVL0", "#8LQ9YC2", "#Y9C4L0P", "#Q2R8LV9", "#7UL2M9K", "#9PV2QR8",
+            "#2G8YVPL", "#P0L8J2X", "#RGQYV8L", "#L2Y8QC9", "#8VRQL2Y", "#VQ2Y9L8",
+            "#C9L8Q2V", "#J2QV8LY", "#Q8L2VY9", "#L2Y9VQ8", "#VQ8L2Y9", "#Y9VQ8L2",
+            "#2YVQ8L9", "#8L2VQY9"
+        };
+        const auto& acc = PopupAccountState::instance();
+        const auto& countries = PopupDataCatalog::instance().countries();
+        const int regionSeed = [&]() {
+            for (std::size_t i = 0; i < countries.size(); ++i)
+                if (countries[i].code == acc.countryCode) return static_cast<int>(i) + 1;
+            return 1;
+        }();
+        const auto& thumbs = PopupDataCatalog::instance().thumbnails();
+        std::vector<LeaderboardEntryData> rows;
+        const std::size_t count = std::size(kProNames);
+        rows.reserve(count);
+        for (std::size_t i = 0; i < count; ++i) {
+            LeaderboardEntryData row;
+            row.rank = static_cast<int>(i) + 1;
+            row.club = tab_ == 1 && !leagueMode_;
+            if (row.club) {
+                row.name = kClubs[i % std::size(kClubs)];
+                row.tag = kTags[i % std::size(kTags)];
+                row.score = 1045200 - static_cast<int>(i) * 21300;
+                row.memberCount = 30 - static_cast<int>(i % 6);
+                row.thumbnailExport = thumbs.empty() ? "clan_badge_01_01"
+                    : thumbs[i % thumbs.size()].exportName;
+            } else if (tab_ == 2 && !heroes.empty()) {
+                const std::size_t heroStart = static_cast<std::size_t>(
+                    std::clamp(heroIndex_, 0, static_cast<int>(heroes.size()) - 1));
+                const auto& hero = heroes[(heroStart + i) % heroes.size()];
+                row.name = kProNames[i];
+                row.tag = kTags[i % std::size(kTags)];
+                row.clubName = kClubs[i % std::size(kClubs)];
+                row.heroName = popupLoc(hero.tid, hero.name);
+                row.heroIcon = hero.icon;
+                row.score = 1250 - static_cast<int>(i) * 42;
+                row.wins3v3 = 900 - static_cast<int>(i) * 27;
+                row.thumbnailExport = thumbs.empty() ? acc.thumbnailExport
+                    : thumbs[(i * 7) % thumbs.size()].exportName;
+            } else {
+                row.name = kProNames[i];
+                row.tag = kTags[i % std::size(kTags)];
+                row.clubName = kClubs[(i + 2) % std::size(kClubs)];
+                row.score = (leagueMode_ ? 24850 : 48250) - static_cast<int>(i) * 780 -
+                            (regionSeed - 1) * 40;
+                row.wins3v3 = 1240 - static_cast<int>(i) * 36;
+                row.soloWins = 640 - static_cast<int>(i) * 18;
+                row.duoWins = 410 - static_cast<int>(i) * 12;
+                row.highestTrophies = row.score + 240;
+                row.rankedIndex = std::clamp(19 - static_cast<int>(i), 0, 20);
+                row.thumbnailExport = thumbs.empty() ? acc.thumbnailExport
+                    : thumbs[(i * 5) % thumbs.size()].exportName;
+                if (!heroes.empty()) row.heroIcon = heroes[i % heroes.size()].icon;
+            }
+            if (i == 8 && !leagueMode_ && tab_ == 0) {
+                // The player themselves is listed in the local top.
+                row.own = true;
+                row.name = acc.playerName;
+                row.tag = acc.playerTag;
+                row.clubName = acc.inClub ? acc.ownClub.name : std::string("No Club");
+                row.score = acc.trophies;
+                row.highestTrophies = acc.highestTrophies;
+                row.wins3v3 = acc.victories3v3;
+                row.soloWins = acc.victoriesSolo;
+                row.duoWins = acc.victoriesDuo;
+                row.thumbnailExport = acc.thumbnailExport;
+            }
+            rows.push_back(std::move(row));
+        }
+        return rows;
+    }
+
     bool rebuild(PopupManager&, const PopupContext& ctx, std::string& error) {
         canvas = PopupCanvas{};
         scrollViewport_ = ClippedSprite{};
@@ -1422,25 +1630,7 @@ private:
         }
 
         const auto& heroes = ctx.avatar.heroCatalog().heroes();
-        const auto& regions = PopupDataCatalog::instance().countries();
-        std::vector<std::pair<std::string, int>> rows;
-        if (leagueMode_ || tab_ == 0) {
-            static const char* names[] = {"Hyra", "Eqwaak", "MMA", "Sitetampo", "Tensai", "Symantec",
-                                          "CryingMan", "SpenLC", "Tom", "KairosTime", "Lex", "BrawlV36"};
-            int base = 48250;
-            for (int i = 0; i < 12; ++i) {
-                rows.emplace_back(names[i], base - i * 780);
-            }
-        } else if (tab_ == 1) {
-            for (const auto& club : acc.recommendedClubs) rows.emplace_back(club.name, club.trophies);
-        } else {
-            const std::size_t start = heroes.empty() ? 0
-                : static_cast<std::size_t>(std::clamp(heroIndex_, 0, static_cast<int>(heroes.size()) - 1));
-            for (std::size_t i = 0; i < 12 && !heroes.empty(); ++i) {
-                const auto& hero = heroes[(start + i) % heroes.size()];
-                rows.emplace_back(hero.name, 1250 - static_cast<int>(i) * 48);
-            }
-        }
+        const std::vector<LeaderboardEntryData> rows = buildRoster(ctx, heroes);
 
         float rowTop = area[1] + 6.0f;
         float rowH = 74.0f;
@@ -1456,39 +1646,41 @@ private:
             if (MovieClip* bg = popupFindClip(imc, "bg"))
                 bg->gotoAndStopFrameIndex(i == 0 ? 0 : (i % 2 == 0 ? 1 : 2));
             if (band) {
-                popupSetText(imc, "clan_name_txt", rows[i].first, true);
-                popupSetText(imc, "trophies/trophies_txt", std::to_string(rows[i].second), true);
-                popupSetText(imc, "member_count_txt", "30/30", true);
+                popupSetText(imc, "clan_name_txt", rows[i].name, true);
+                popupSetText(imc, "trophies/trophies_txt", std::to_string(rows[i].score), true);
+                popupSetText(imc, "member_count_txt",
+                             std::to_string(rows[i].memberCount) + "/30", true);
                 popupSetText(imc, "members_title_txt", "MEMBERS");
                 popupSetText(imc, "online_txt", "12 ONLINE");
                 if (i < acc.recommendedClubs.size())
                     popupReplaceIcon(*imc, "clan_badge_ph", ctx.ui, acc.recommendedClubs[i].badgeExport);
                 popupHide(imc, {"trophies"});
             } else {
-                popupSetText(imc, "player_name_txt", rows[i].first, true);
-                popupSetText(imc, "clan_name_txt",
-                             acc.ownClub.name + (regions.empty() ? "" : ""));
-                popupSetText(imc, "trophies/trophies_txt", std::to_string(rows[i].second), true);
+                const auto& row = rows[i];
+                popupSetText(imc, "player_name_txt", row.name, true);
+                popupSetText(imc, "clan_name_txt", row.clubName);
+                popupSetText(imc, "trophies/trophies_txt", std::to_string(row.score), true);
                 popupSetText(imc, "stat_name_txt_1", tab_ == 2 ? "TROPHIES" : "3v3 WINS");
-                popupSetText(imc, "stat_txt_1", std::to_string(950 + static_cast<int>(i) * 12), true);
+                popupSetText(imc, "stat_txt_1",
+                             std::to_string(tab_ == 2 ? row.score : row.wins3v3), true);
                 popupSetText(imc, "stat_name_txt_2", "RANKED");
-                popupSetText(imc, "stat_txt_2", rankNameFor(18 - static_cast<int>(i) % 3));
-                popupReplaceIcon(*imc, "player_icon/thumbnail_ph", ctx.ui,
-                                 PopupAccountState::instance().thumbnailExport);
-                if (MovieClip* rank = popupFindClip(imc, "rank_icon"))
-                    rank->gotoAndStopFrameIndex(std::clamp(static_cast<int>(i % 7), 0, 6));
-                if (tab_ == 2 && !heroes.empty()) {
-                    const std::size_t start = static_cast<std::size_t>(
-                        std::clamp(heroIndex_, 0, static_cast<int>(heroes.size()) - 1));
-                    popupReplaceIcon(*imc, "player_icon/thumbnail_ph", ctx.ui,
-                                     heroes[(start + i) % heroes.size()].icon);
+                popupSetText(imc, "stat_txt_2", rankNameFor(row.rankedIndex));
+                popupReplaceIcon(*imc, "player_icon/thumbnail_ph", ctx.ui, row.thumbnailExport);
+                if (MovieClip* rank = popupFindClip(imc, "rank_icon")) {
+                    const int frames = std::max(1, static_cast<int>(rank->totalFrames()));
+                    rank->gotoAndStopFrameIndex(std::clamp(
+                        (row.rankedIndex * frames) / 20, 0, frames - 1));
                 }
+                if (tab_ == 2 && !row.heroIcon.empty()) {
+                    popupReplaceIcon(*imc, "player_icon/thumbnail_ph", ctx.ui, row.heroIcon);
+                }
+                if (row.own) imc->setColorTransform({255, 245, 190, 255, 0, 0, 0});
             }
             const float used = placeInRow(item, area[0], rowTop, area[2] - area[0], 8.0f, 0.66f);
             rowH = used + 6.0f;
             auto m = item->matrix();
             canvas.buttonAnimations.setRootMatrix(rootId, m);
-            scrollEntries_.push_back({item, rootId, rows[i].first + " — " + std::to_string(rows[i].second),
+            scrollEntries_.push_back({item, rootId, rows[i].tag,
                                       static_cast<int>(i), m[4], m[5]});
             rowTop += rowH;
         }
@@ -1501,6 +1693,166 @@ private:
     int tab_ = 0;
     int heroIndex_ = 0;
     GUIContainer* header_ = nullptr;
+    GUIContainer* panel_ = nullptr;
+};
+
+// ============================================================================
+// LeaderboardProfilePopup (`popup_player_profile`) — the real profile of the
+// player tapped in a leaderboard row. Same authored screen Titan opens from
+// every social list, filled with that player's stats instead of the account's.
+// ============================================================================
+
+class LeaderboardProfilePopup final : public TitanPopup {
+public:
+    explicit LeaderboardProfilePopup(int rowIndex) : rowIndex_(rowIndex) {}
+
+    bool enter(PopupManager&, const PopupContext& ctx, std::string& error) override {
+        canvas = PopupCanvas{};
+        scrollEntries_.clear();
+        scrollAxis_ = ScrollAxis::None;
+        panel_ = nullptr;
+        if (!canvas.background(ctx.theme, ctx.themeExport, ctx.stage, error)) return false;
+
+        const auto& acc = PopupAccountState::instance();
+        const auto& rows = buildRoster(ctx);
+        const bool valid = rowIndex_ >= 0 && rowIndex_ < static_cast<int>(rows.size());
+        const LeaderboardEntryData fallback = valid ? rows[static_cast<std::size_t>(rowIndex_)]
+                                                    : LeaderboardEntryData{};
+        const LeaderboardEntryData& player = fallback;
+
+        canvas.screenHeader(ctx.ui, ctx.stage, player.name, error);
+        panel_ = canvas.addCentered(ctx.ui, "popup_player_profile", 1, ctx.stage, 1, error, 56.0f, 10.0f);
+        if (!panel_ || !panel_->movieClip()) return false;
+        MovieClip* root = panel_->movieClip();
+        MovieClip* stats = popupFindClip(root, "profile_stats");
+        if (!stats) return false;
+
+        popupReplaceIcon(*stats, "thumbnail_container/thumbnail_ph", ctx.ui, player.thumbnailExport);
+        popupSetText(stats, "thumbnail_container/level_txt", std::to_string(1 + player.rank % 99), true);
+        popupHide(stats, {"thumbnail_container/legendary_lvl_txt"});
+        popupSetText(stats, "tag_txt", player.tag + "  |  " + acc.countryName);
+        popupSetText(root, "skins_button/label_txt",
+                     popupLoc("TID_PROFILE_ADD_FRIEND", "ADD FRIEND"), true);
+        popupSetText(root, "profile_stats/name_button/label_txt", player.name, true);
+        popupSetText(root, "profile_stats/name_color_button/txt",
+                     popupLoc("TID_PROFILE_VIEW_BRAWLERS", "BRAWLERS"), true);
+        popupHide(root, {"profile_stats/name_color_button/edit_pic_icon"});
+
+        if (MovieClip* trophy = popupFindClip(stats, "trophy_container")) {
+            popupSetText(trophy, "progress_txt", std::to_string(player.score) + "/" +
+                std::to_string(std::max(player.score, player.highestTrophies) + 1), true);
+            if (MovieClip* rank = popupFindClip(trophy, "rank_icon")) {
+                const int frames = std::max(1, static_cast<int>(rank->totalFrames()));
+                rank->gotoAndStopFrameIndex(std::clamp(
+                    (player.rankedIndex * frames) / 20, 0, frames - 1));
+            }
+        }
+        if (MovieClip* xp = popupFindClip(stats, "xp_container")) {
+            const int progress = 200 + (player.rank * 37) % 800;
+            popupSetText(xp, "progress_txt", std::to_string(progress) + "/1000", true);
+            if (MovieClip* bar = popupFindClip(xp, "progress_bar"))
+                bar->gotoAndStopFrameIndex(std::clamp((progress * 99) / 1000, 0, 99));
+        }
+        if (MovieClip* clan = popupFindClip(stats, "clan_container")) {
+            popupSetText(clan, "clan_name_txt", player.club ? player.name : player.clubName);
+            popupSetText(clan, "clan_role_txt", player.club ? "MEMBER" : "MEMBER");
+            const auto& badges = PopupDataCatalog::instance().clubBadges();
+            if (!badges.empty())
+                popupReplaceIcon(*clan, "clan_badge_ph", ctx.ui,
+                                 badges[static_cast<std::size_t>(player.rank) % badges.size()].exportName);
+        }
+
+        const std::array<std::pair<const char*, std::string>, 10> values{{
+            {"stats_container/stat_1_container", std::to_string(player.wins3v3)},
+            {"stats_container/stat_2_container", std::to_string(player.soloWins)},
+            {"stats_container/stat_3_container", std::to_string(player.duoWins)},
+            {"stats_container/stat_5_container", std::to_string(player.highestTrophies)},
+            {"stats_container/stat_6_container", std::to_string(player.wins3v3 / 60)},
+            {"stats_container/stat_7_container", "LVL " + std::to_string(8 + player.rank % 13)},
+            {"stats_container/stat_9_container", "LVL " + std::to_string(4 + player.rank % 17)},
+            {"stats_container/stat_10_container", "LVL " + std::to_string(6 + player.rank % 11)},
+            {"stats_container/stat_11_container", rankNameFor(player.rankedIndex)},
+            {"stats_container/stat_12_container", rankNameFor(std::max(0, player.rankedIndex - 2))},
+        }};
+        static const std::array<const char*, 10> kStatTids{{
+            "TID_PLAYER_STAT_1", "TID_PLAYER_STAT_8", "TID_PLAYER_STAT_11", "TID_PLAYER_STAT_4",
+            "TID_PLAYER_STAT_15", "TID_PLAYER_STAT_9", "TID_PLAYER_STAT_12", "TID_PLAYER_STAT_16",
+            "TID_PLAYER_STAT_17", "TID_PLAYER_STAT_18"
+        }};
+        for (std::size_t i = 0; i < values.size(); ++i) {
+            if (MovieClip* c = popupFindClip(stats, values[i].first)) {
+                popupSetText(c, "txt", popupLoc(kStatTids[i], "STAT"));
+                popupSetText(c, "txt2", values[i].second, true);
+            }
+        }
+        return true;
+    }
+
+    bool onTap(PopupManager& manager, const PopupContext& ctx, float x, float y) override {
+        if (!panel_) return false;
+        if (canvas.hit(panel_, "skins_button", x, y)) {
+            return manager.pushGenericDialog(ctx,
+                popupLoc("TID_FRIEND_REQUEST_SENT", "FRIEND REQUEST SENT"),
+                popupLoc("TID_FRIEND_REQUEST_SENT_DESC",
+                         "A friend request was sent. Requests are delivered when the network is available."));
+        }
+        if (canvas.hit(panel_, "profile_stats/name_button", x, y)) {
+            return manager.pushGenericDialog(ctx,
+                popupLoc("TID_PROFILE_BRAWLERS", "BRAWLERS"),
+                popupLoc("TID_PROFILE_BRAWLERS_DESC",
+                         "Brawler lists of other players are hidden. Only the owner can open their brawler list."));
+        }
+        if (canvas.hit(panel_, "profile_stats/clan_container", x, y)) {
+            return manager.pushGenericDialog(ctx,
+                popupLoc("TID_LEADERBOARD_CLUBS", "CLUB"),
+                popupLoc("TID_CLUB_VIEW_ONLY",
+                         "This club can be viewed from the club leaderboard."));
+        }
+        return false;
+    }
+
+private:
+    std::vector<LeaderboardEntryData> buildRoster(const PopupContext& ctx) const {
+        std::vector<LeaderboardEntryData> rows;
+        const auto& heroes = ctx.avatar.heroCatalog().heroes();
+        const auto& acc = PopupAccountState::instance();
+        const auto& thumbs = PopupDataCatalog::instance().thumbnails();
+        static const char* kNames[] = {
+            "Hyra", "Eqwaak", "MMA", "Sitetampo", "Tensai", "Symantec", "CryingMan",
+            "SpenLC", "Tom", "KairosTime", "Lex", "BrawlV36", "Gurge", "Rzm64",
+            "TwistiTwik", "Joker", "Skrapi", "Bobby", "Sunny", "Drage"
+        };
+        static const char* kClubs[] = {
+            "Tribe Gaming", "SK Gaming", "Navi Esports", "ZETA Division", "Team Queso",
+            "Nova Esports", "FUT Esports", "STMN", "Reply Totem", "Chasmac"
+        };
+        static const char* kTags[] = {
+            "#2PP9RVL0", "#8LQ9YC2", "#Y9C4L0P", "#Q2R8LV9", "#7UL2M9K", "#9PV2QR8",
+            "#2G8YVPL", "#P0L8J2X", "#RGQYV8L", "#L2Y8QC9", "#8VRQL2Y", "#VQ2Y9L8",
+            "#C9L8Q2V", "#J2QV8LY", "#Q8L2VY9", "#L2Y9VQ8", "#VQ8L2Y9", "#Y9VQ8L2",
+            "#2YVQ8L9", "#8L2VQY9"
+        };
+        for (std::size_t i = 0; i < std::size(kNames); ++i) {
+            LeaderboardEntryData row;
+            row.rank = static_cast<int>(i) + 1;
+            row.name = kNames[i];
+            row.tag = kTags[i % std::size(kTags)];
+            row.clubName = kClubs[(i + 2) % std::size(kClubs)];
+            row.score = 48250 - static_cast<int>(i) * 780;
+            row.wins3v3 = 1240 - static_cast<int>(i) * 36;
+            row.soloWins = 640 - static_cast<int>(i) * 18;
+            row.duoWins = 410 - static_cast<int>(i) * 12;
+            row.highestTrophies = row.score + 240;
+            row.rankedIndex = std::clamp(19 - static_cast<int>(i), 0, 20);
+            row.thumbnailExport = thumbs.empty() ? acc.thumbnailExport
+                : thumbs[(i * 5) % thumbs.size()].exportName;
+            if (!heroes.empty()) row.heroIcon = heroes[i % heroes.size()].icon;
+            rows.push_back(std::move(row));
+        }
+        return rows;
+    }
+
+    int rowIndex_ = 0;
     GUIContainer* panel_ = nullptr;
 };
 
@@ -2879,6 +3231,8 @@ std::unique_ptr<TitanPopup> createSocialOrModePopup(const PopupRequest& request)
             return std::make_unique<HeroAbilityPopup>(request.primaryParam, false);
         case PopupKind::HeroStarPowers:
             return std::make_unique<HeroAbilityPopup>(request.primaryParam, true);
+        case PopupKind::LeaderboardProfile:
+            return std::make_unique<LeaderboardProfilePopup>(request.intParam);
         case PopupKind::CountrySelect:
             return std::make_unique<CountrySelectPopup>();
         case PopupKind::Credits:

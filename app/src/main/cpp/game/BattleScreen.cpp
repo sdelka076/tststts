@@ -89,7 +89,9 @@ bool BattleScreen::enter(const battle::OriginalBattleAssets& assets,
     for (const std::string& animationName :
          {character.idleAnimationName, character.walkAnimationName,
           character.primaryAttackAnimation, character.primaryRecoilAnimation,
-          character.reloadAnimation}) {
+          character.reloadAnimation, character.secondaryAttackAnimation,
+          character.pushbackAnimationName, character.sadAnimationName,
+          character.happyAnimationName}) {
         if (!animationName.empty() &&
             std::find(animationNames.begin(), animationNames.end(), animationName) ==
                 animationNames.end())
@@ -243,6 +245,10 @@ bool BattleScreen::enter(const battle::OriginalBattleAssets& assets,
     groundRenderer_.setCamera(&camera_);
     modelRenderer_.configureAnimationLayers(character.animationPriorities,
         character.animationAutoFadeSeconds);
+    {
+        std::string faceError;
+        prepareFaceRenderer(faceError);
+    }
     environmentRenderer_.setCamera(&camera_);
     for (auto& layer : backgroundLayers_) layer->renderer.setCamera(&camera_);
     tileMapRenderer_.setCamera(&camera_);
@@ -290,6 +296,9 @@ void BattleScreen::exit() {
     environmentScene_ = {};
     levelResources_.reset();
     modelRenderer_.reset();
+    faceRenderer_.reset();
+    faceScene_ = {};
+    faceExport_.clear();
     animationScenes_.clear();
     assets_ = nullptr;
     uiResources_ = nullptr;
@@ -345,6 +354,45 @@ void BattleScreen::resetMatchState() {
 
 bool BattleScreen::loadLevelResources(std::string& error) {
     return loadSwf("sc/level.sc", levelResources_, error);
+}
+
+// The brawler's eyes are a separate authored scene paired with the *Face
+// export from csv_client/faces.csv (IdleFace / WalkFace / HappyFace ...). It is
+// attached to the head bone, therefore it renders as its own small scene rather
+// than as a texture on the skinned mesh.
+bool BattleScreen::prepareFaceRenderer(std::string& error) {
+    faceRenderer_.reset();
+    faceScene_ = {};
+    faceExport_.clear();
+    if (!assets_) return false;
+    const auto& faces = assets_->character().faceExports;
+    const auto idle = faces.find("Idle");
+    if (idle == faces.end() || idle->second.empty()) {
+        __android_log_print(ANDROID_LOG_INFO, kTag,
+            "Titan face renderer skipped hero=%s reason=no faces.csv mapping",
+            assets_->character().characterName.c_str());
+        return false;
+    }
+    faceExport_ = idle->second;
+    if (!faceScene_.load("sc/characters.sc", error)) {
+        __android_log_print(ANDROID_LOG_WARN, kTag,
+            "Titan face renderer could not decode characters.sc: %s", error.c_str());
+        return false;
+    }
+    std::array<battle::SCWSceneInstance, 1> instances{};
+    instances[0].x = 0.0f;
+    instances[0].y = 0.0f;
+    instances[0].angleDegrees = 0.0f;
+    if (!faceRenderer_.prepare(faceScene_, instances, error, faceExport_)) {
+        __android_log_print(ANDROID_LOG_WARN, kTag,
+            "Titan face renderer could not bind export=%s: %s",
+            faceExport_.c_str(), error.c_str());
+        return false;
+    }
+    __android_log_print(ANDROID_LOG_INFO, kTag,
+        "Titan face renderer ready hero=%s export=%s",
+        assets_->character().characterName.c_str(), faceExport_.c_str());
+    return true;
 }
 
 bool BattleScreen::buildHud(SupercellSWF& ui, const Stage& stage, std::string& error) {
@@ -785,7 +833,15 @@ bool BattleScreen::renderWorld(int width, int height) {
         !environmentRenderer_.render(width, height, mapWidth, mapHeight, playerX_, playerY_, false)) return false;
     for (auto& layer : backgroundLayers_)
         if (!layer->renderer.render(width, height, mapWidth, mapHeight, playerX_, playerY_, false)) return false;
-    return tileMapRenderer_.render(width, height, mapWidth, mapHeight, playerX_, playerY_);
+    if (!tileMapRenderer_.render(width, height, mapWidth, mapHeight, playerX_, playerY_)) return false;
+    // Eyes belong to the brawler, so they draw in the world pass right after the
+    // map and before the character model (renderModel) is composited.
+    if (!faceExport_.empty() && faceRenderer_.vertexCount() > 0) {
+        faceRenderer_.setCamera(&camera_);
+        faceRenderer_.advanceAnimation(0.016f);
+        faceRenderer_.render(width, height, mapWidth, mapHeight, playerX_, playerY_, false);
+    }
+    return true;
 }
 
 bool BattleScreen::renderModel(int width, int height) {

@@ -62,6 +62,12 @@ public:
     std::vector<BattleSoundEvent> takeSoundEvents();
     const SupercellSWF* resources(std::uint8_t resourceBank) const;
     std::size_t activeProjectileCount() const;
+    // Public hook for the battle loop: combat events (damage, death, super, kill
+    // streak) live in GameStateManager, not here, so it drives the same voice
+    // table through this call. Slots are the `*SoundVO` names lower-cased with
+    // the suffix stripped: start, attack, useulti, takedamage, death,
+    // killcelebration, inleadcelebration, unlock.
+    void triggerVoice(const char* slot, float cooldownSeconds = 0.5f);
 
 private:
     struct Projectile {
@@ -103,6 +109,10 @@ private:
     void queueSound(const std::string& path, int minimumVolume, int maximumVolume,
                     int minimumPitch, int maximumPitch, int minimumDelayMilliseconds,
                     int maximumDelayMilliseconds);
+    // Plays a brawler voice line (skin_confs/characters `*SoundVO`) once per
+    // event; `cooldownSeconds` stops the same line from spamming every tick.
+    void queueVoice(const char* slot, float cooldownSeconds);
+    void updateVoiceCooldowns(float seconds);
 
     const CharacterAssets* character_ = nullptr;
     const CharacterAssets::Attack* attack_ = nullptr;
@@ -138,6 +148,7 @@ private:
     bool held_ = false;
     bool fireRequested_ = false;
     bool failedSoundSent_ = false;
+    std::unordered_map<std::string, float> voiceCooldowns_;
     bool attackAnimationFinished_ = false;
 };
 

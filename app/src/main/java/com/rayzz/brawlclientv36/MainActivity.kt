@@ -11,7 +11,10 @@ import android.os.Handler
 import android.os.Looper
 import android.os.Process
 import android.os.SystemClock
+import android.text.InputFilter
 import android.view.MotionEvent
+import android.view.WindowManager
+import android.widget.EditText
 import android.view.View
 import java.util.Locale
 import android.opengl.GLSurfaceView
@@ -24,6 +27,7 @@ class MainActivity : Activity() {
     private external fun drawTexturePreview()
     private external fun sendTouchEvent(action: Int, x: Float, y: Float, touchId: Int)
     private external fun sendBackButtonPressed()
+    private external fun submitTextInput(text: String?)
     private lateinit var preview: GLSurfaceView
     private lateinit var titanAudio: TitanAudioBackend
     private val clientPreferences by lazy { getSharedPreferences("titan_client_settings", MODE_PRIVATE) }
@@ -162,8 +166,51 @@ class MainActivity : Activity() {
         }
     }
 
-    fun onTitanConfirmLanguageChange(
-        languageCode: String,
+    /**
+     * The native popup layer asks for a single line of text (chat message, club
+     * name, player tag, creator code, room code). Titan uses the platform text
+     * field here, so the stock dialog with an EditText is the closest match; the
+     * value goes straight back to the popup that requested it.
+     */
+    fun onTitanRequestTextInput(hint: String, maxLength: Int) {
+        runOnUiThread {
+            val input = EditText(this)
+            input.hint = hint
+            input.filters = arrayOf(InputFilter.LengthFilter(maxLength.coerceIn(1, 64)))
+            val padding = (16 * resources.displayMetrics.density).toInt()
+            input.setPadding(padding, padding, padding, padding)
+            val dialog = AlertDialog.Builder(this)
+                .setTitle(hint)
+                .setView(input)
+                .setCancelable(true)
+                .setNegativeButton(android.R.string.cancel) { _, _ ->
+                    preview.queueEvent { submitTextInput(null) }
+                }
+                .setPositiveButton(android.R.string.ok) { _, _ ->
+                    preview.queueEvent { submitTextInput(input.text.toString()) }
+                }
+                .setOnCancelListener {
+                    preview.queueEvent { submitTextInput(null) }
+                }
+                .create()
+            dialog.setOnShowListener {
+                input.requestFocus()
+                dialog.window?.setSoftInputMode(
+                    WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
+            }
+            dialog.show()
+        }
+    }
+
+    /**
+     * Titan asks for confirmation before switching the language or the region and
+     * then reloads the client. `kind` is "language" or "region"; both use the
+     * stock two button dialog (Cancel / Confirm) and the same restart path, so a
+     * confirmed change never leaves the process in a half switched state.
+     */
+    fun onTitanConfirmSettingChange(
+        kind: String,
+        value: String,
         title: String,
         message: String,
         confirmLabel: String,
@@ -173,9 +220,18 @@ class MainActivity : Activity() {
             AlertDialog.Builder(this)
                 .setTitle(title)
                 .setMessage(message)
+                .setCancelable(true)
                 .setNegativeButton(cancelLabel, null)
                 .setPositiveButton(confirmLabel) { _, _ ->
-                    clientPreferences.edit().putString("language_code", languageCode).commit()
+                    val editor = clientPreferences.edit()
+                    if (kind == "region") {
+                        // Persisted so every screen (leaderboards, club search,
+                        // profile) reads the same region after the restart.
+                        editor.putString("region_code", value)
+                    } else {
+                        editor.putString("language_code", value)
+                    }
+                    editor.commit()
                     restartApplicationProcess()
                 }
                 .show()

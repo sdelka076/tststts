@@ -47,6 +47,25 @@ bool LobbyCharacterRenderer::prepare(const OriginalBattleAssets& assets, std::st
         ? std::string() : texture->second;
     if (!texturePath.empty() && !texturePath.starts_with("sc3d/")) texturePath = "sc3d/" + texturePath;
     if (texturePath.ends_with(".pvr")) texturePath.replace(texturePath.size() - 4, 4, ".ktx");
+    // The eyes are their own authored scene; a brawler without a faces.csv
+    // mapping simply keeps the model's built-in face geometry.
+    const auto faceIdle = character.faceExports.find("Idle");
+    if (faceIdle != character.faceExports.end() && !faceIdle->second.empty()) {
+        std::string faceError;
+        if (faceScene_.load("sc/characters.sc", faceError)) {
+            faceExport_ = faceIdle->second;
+            std::array<SCWSceneInstance, 1> instances{};
+            if (!faceRenderer_.prepare(faceScene_, instances, faceError, faceExport_)) {
+                __android_log_print(ANDROID_LOG_WARN, "BrawlClientv36",
+                    "Lobby face renderer skipped export=%s reason=%s",
+                    faceExport_.c_str(), faceError.c_str());
+                faceExport_.clear();
+            }
+        } else {
+            __android_log_print(ANDROID_LOG_WARN, "BrawlClientv36",
+                "Lobby face renderer could not decode characters.sc: %s", faceError.c_str());
+        }
+    }
     return renderer_.prepare(assets.modelScw(), assets.characterMaterialsScw(), sources,
         character.animationStartFrames, character.animationEndFrames, character.animationSpeeds,
         character.animationTransitionInSeconds, character.animationTransitionOutSeconds,
@@ -56,6 +75,11 @@ bool LobbyCharacterRenderer::prepare(const OriginalBattleAssets& assets, std::st
 void LobbyCharacterRenderer::update(float seconds) { elapsed_ += std::max(seconds, 0.0f); rotation_.update(std::max(seconds, 0.0f)); }
 void LobbyCharacterRenderer::reset() {
     renderer_.reset();
+    faceRenderer_.reset();
+    faceScene_ = {};
+    faceExport_.clear();
+    faceWidth_ = 0;
+    faceHeight_ = 0;
     animations_.clear();
     animation_.clear();
     loopAnimation_.clear();
@@ -64,6 +88,30 @@ void LobbyCharacterRenderer::reset() {
     rotation_ = {};
 }
 bool LobbyCharacterRenderer::prepared() const { return renderer_.isPrepared(); }
+
+bool LobbyCharacterRenderer::renderFace(const Stage& stage, const std::array<float, 4>& viewport) {
+    if (faceExport_.empty() || faceRenderer_.vertexCount() == 0) return false;
+    const float scale = stage.scale();
+    const int x = static_cast<int>(std::lround(stage.x() + viewport[0] * scale));
+    const int y = static_cast<int>(std::lround(stage.bottom() - viewport[3] * scale));
+    const int width = static_cast<int>(std::lround((viewport[2] - viewport[0]) * scale));
+    const int height = static_cast<int>(std::lround((viewport[3] - viewport[1]) * scale));
+    if (width <= 0 || height <= 0) return false;
+    const int surfaceWidth = stage.right();
+    const int surfaceHeight = stage.bottom();
+    auto camera = BattleSceneCamera::createLobby(width, height);
+    const float sx = static_cast<float>(width) / surfaceWidth;
+    const float sy = static_cast<float>(height) / surfaceHeight;
+    const float tx = static_cast<float>(2 * x + width) / surfaceWidth - 1;
+    const float ty = static_cast<float>(2 * y + height) / surfaceHeight - 1;
+    for (std::size_t column = 0; column < 4; ++column) {
+        camera.viewProjection[column * 4] = camera.viewProjection[column * 4] * sx + camera.viewProjection[column * 4 + 3] * tx;
+        camera.viewProjection[column * 4 + 1] = camera.viewProjection[column * 4 + 1] * sy + camera.viewProjection[column * 4 + 3] * ty;
+    }
+    faceRenderer_.setCamera(&camera);
+    faceRenderer_.advanceAnimation(1.0f / 30.0f);
+    return faceRenderer_.render(surfaceWidth, surfaceHeight, 0.0f, 0.0f, 0.0f, 0.0f, false);
+}
 
 bool LobbyCharacterRenderer::render(const Stage& stage, const std::array<float, 4>& viewport) {
     const float scale = stage.scale();
@@ -84,9 +132,13 @@ bool LobbyCharacterRenderer::render(const Stage& stage, const std::array<float, 
         camera.viewProjection[column * 4 + 1] = camera.viewProjection[column * 4 + 1] * sy + camera.viewProjection[column * 4 + 3] * ty;
     }
     const bool looping = introDuration_ > 0 && elapsed_ >= introDuration_;
-    return renderer_.renderCamera(surfaceWidth, surfaceHeight, camera, 0, 0,
+    const bool modelRendered = renderer_.renderCamera(surfaceWidth, surfaceHeight, camera, 0, 0,
         looping ? elapsed_ - introDuration_ : elapsed_, rotation_.radians(),
         looping ? loopAnimation_ : animation_, 2.0f * scale, false);
+    // The eyes are layered on the head after the model, exactly like the SWF
+    // home screen does, so they stay visible while the brawler rotates.
+    renderFace(stage, viewport);
+    return modelRendered;
 }
 
 }

@@ -57,6 +57,13 @@ public:
     bool setModeUIModuleEnabled(std::int32_t variation, bool enabled);
     const SupercellSWF* attackResources(std::uint8_t resourceBank) const;
     std::vector<battle::BattleSoundEvent> takeSoundEvents();
+    // Plays a brawler voice line (`DeathSoundVO`, `TakeDamage...`) from the
+    // battle loop; the slots are the ones loaded by OriginalBattleAssets.
+    void triggerVoice(const char* slot, float cooldownSeconds = 0.5f) {
+        attackSystem_.triggerVoice(slot, cooldownSeconds);
+    }
+    // The brawler voice machine runs in GameStateManager, which observes these.
+    const std::string& activeModelAnimation() const { return activeAnimation_; }
 
 private:
     friend class GameStateManager;
@@ -73,6 +80,10 @@ private:
     float animationTransitionWeight() const;
     bool buildHud(SupercellSWF& ui, const Stage& stage, std::string& error);
     bool loadLevelResources(std::string& error);
+    // Brawler eyes: the `*Face` exports of sc/characters.sc (csv_client/faces.csv)
+    // are 3D scenes that live on the head bone, so they are rendered next to the
+    // skinned model instead of being painted over it.
+    bool prepareFaceRenderer(std::string& error);
     void setManualAimFromStage(float stageX, float stageY);
     void resetMatchState();
     void requestHome();
@@ -89,6 +100,11 @@ private:
     battle::BattleCameraFollow cameraFollow_;
     battle::BattleCameraMatrices camera_;
     battle::SceneShadowMap shadows_;
+    battle::SCWSceneRenderer faceRenderer_;
+    battle::SCWFileDecoder faceScene_;
+    std::string faceExport_;
+    std::string faceAnimationState_;
+    float faceSeconds_ = 0.0f;
     battle::SCWSceneRenderer groundRenderer_;
     battle::SCWSceneRenderer environmentRenderer_;
     struct BackgroundLayer {

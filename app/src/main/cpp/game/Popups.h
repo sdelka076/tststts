@@ -48,9 +48,15 @@ struct MilestoneEntry {
     int progressStart = 0;
     int progress = 0;
     int season = 0;
+    int league = 0;
+    int tier = 0;
     int rewardType = -1;
     int rewardCount = 0;
     std::string rewardData;
+    std::string rewardExtra;
+    int secondaryType = -1;
+    int secondaryCount = 0;
+    std::string secondaryData;
 };
 
 struct RegionEntry {
@@ -167,6 +173,27 @@ struct ClubListingData {
     int minTrophies = 0;
     int typeIndex = 0; // 0=Open, 1=Invite Only, 2=Closed
     bool familyFriendly = true;
+};
+
+// One row of a leaderboard (players / clubs / brawlers), shared between the
+// leaderboard screen and the profile popup it opens.
+struct LeaderboardEntryData {
+    std::string name;
+    std::string tag;
+    std::string clubName;
+    std::string thumbnailExport;
+    std::string heroIcon;
+    std::string heroName;
+    int rank = 1;
+    int score = 0;
+    int wins3v3 = 0;
+    int soloWins = 0;
+    int duoWins = 0;
+    int highestTrophies = 0;
+    int rankedIndex = 0;
+    int memberCount = 30;
+    bool club = false;
+    bool own = false;
 };
 
 struct ChatMessageData {
@@ -422,6 +449,9 @@ public:
     bool hasFullScreenPopup() const;
 
     void update(float seconds);
+    // Rebuilds the top popup in place (after a bought item, a typed name or a
+    // claimed reward changed the account state).
+    void refresh(const PopupContext& ctx);
     bool pointerDown(const PopupContext& ctx, float x, float y, int id);
     bool pointerMove(const PopupContext& ctx, float x, float y, int id);
     bool pointerUp(const PopupContext& ctx, float x, float y, int id);
@@ -464,7 +494,8 @@ private:
 std::unique_ptr<TitanPopup> createGenericDialogPopup(std::string title, std::string body,
                                                      std::string okLabel,
                                                      std::function<void()> onConfirm = {});
-std::unique_ptr<TitanPopup> createGatchaDropPopup(std::string offerId);
+std::unique_ptr<TitanPopup> createGatchaDropPopup(std::string offerId,
+                                                  std::string forcedDrops = {});
 std::unique_ptr<TitanPopup> createProgressionOrShopPopup(const PopupRequest& request);
 std::unique_ptr<TitanPopup> createSocialOrModePopup(const PopupRequest& request);
 

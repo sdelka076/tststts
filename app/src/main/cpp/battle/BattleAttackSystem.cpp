@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <iterator>
 #include <limits>
 #include <random>
 #include <string_view>
@@ -75,6 +76,8 @@ bool BattleAttackSystem::prepare(const CharacterAssets& character, std::string& 
     }
     projectileSwfPath_ = attack_->projectileFile;
     attackEffectSwfPath_ = attack_->effectFile;
+    // Spawn/start VO (`StartSoundVO`): Titan plays it when the brawler enters.
+    queueVoice("start", 0.0f);
     attackEffectResourceBank_ = attackEffectSwfPath_.empty() ||
         attackEffectSwfPath_ == projectileSwfPath_ ? 5 : 6;
     maximumRangeTiles_ = static_cast<float>(attack_->castingRangeTiles) *
@@ -108,6 +111,7 @@ void BattleAttackSystem::reset() {
     projectiles_.clear();
     effects_.clear();
     soundEvents_.clear();
+    voiceCooldowns_.clear();
     projectileSwfPath_.clear();
     attackEffectSwfPath_.clear();
     attackEffectResourceBank_ = 6;
@@ -284,6 +288,7 @@ void BattleAttackSystem::tick(float playerX, float playerY,
         }
     }
 
+    updateVoiceCooldowns(kLogicTickSeconds);
     for (auto& projectile : projectiles_) advanceProjectile(projectile, projectileBlocked);
     if (fireRequested_ && queuedShotsRemaining_ == 0 && attackCooldownSeconds_ <= 0.0f) {
         if (ammo_ > 0) {
@@ -595,6 +600,8 @@ void BattleAttackSystem::fire(float playerX, float playerY,
     queueSound(attack_->fireSoundFile, attack_->fireMinVolume, attack_->fireMaxVolume,
         attack_->fireMinPitch, attack_->fireMaxPitch, attack_->fireStartDelayMinMs,
         attack_->fireStartDelayMaxMs);
+    // Titan plays the brawler's own attack VO together with the weapon effect.
+    queueVoice("attack", 0.35f);
     __android_log_print(ANDROID_LOG_INFO, kTag,
         "Titan skill fired skill=%s ammo=%d/%d pellets=%d queuedRemaining=%d aim=(%.3f,%.3f) spreadMaxLogic=%d projectileSpeed=%d rangeTiles=%.2f animation=%s effect=%s sound=%s",
         attack_->skillName.c_str(), ammo_, attack_->maxAmmo,
@@ -786,6 +793,40 @@ std::unique_ptr<MovieClip> BattleAttackSystem::createClip(const std::string& pat
     auto clip = original ? MovieClip::createMovieClip(*original, *resource->second) : nullptr;
     if (!clip) error = "could not instantiate original Titan SC MovieClip: " + exportName;
     return clip;
+}
+
+void BattleAttackSystem::updateVoiceCooldowns(float seconds) {
+    for (auto it = voiceCooldowns_.begin(); it != voiceCooldowns_.end();) {
+        it->second -= seconds;
+        it = it->second <= 0.0f ? voiceCooldowns_.erase(it) : std::next(it);
+    }
+}
+
+void BattleAttackSystem::triggerVoice(const char* slot, float cooldownSeconds) {
+    queueVoice(slot, cooldownSeconds);
+}
+
+void BattleAttackSystem::queueVoice(const char* slot, float cooldownSeconds) {
+    if (!character_ || !slot) return;
+    const auto found = character_->voiceSounds.find(slot);
+    if (found == character_->voiceSounds.end() || !found->second.valid()) return;
+    if (voiceCooldowns_.find(slot) != voiceCooldowns_.end()) return;
+    if (cooldownSeconds > 0.0f) voiceCooldowns_[slot] = cooldownSeconds;
+    const auto& voice = found->second;
+    const auto randomValue = [this](int low, int high) {
+        if (high < low) std::swap(low, high);
+        if (low == high) return low;
+        std::uint32_t value = randomSeed_ ? randomSeed_ : 0xffffffffu;
+        value ^= value << 13;
+        value ^= static_cast<std::uint32_t>(static_cast<std::int32_t>(value) >> 17);
+        value ^= value << 5;
+        randomSeed_ = value;
+        return low + static_cast<int>(value % static_cast<std::uint32_t>(high - low + 1));
+    };
+    soundEvents_.push_back({voice.file,
+        static_cast<float>(randomValue(voice.minVolume, voice.maxVolume)) * 0.01f,
+        static_cast<float>(randomValue(voice.minPitch, voice.maxPitch)) * 0.01f,
+        std::max(randomValue(voice.startDelayMinMs, voice.startDelayMaxMs), 0)});
 }
 
 void BattleAttackSystem::queueSound(const std::string& path, int minimumVolume,

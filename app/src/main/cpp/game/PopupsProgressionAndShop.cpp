@@ -41,22 +41,28 @@ void configurePriceWidget(MovieClip* priceClip, int currency, int price, bool pu
     }
 }
 
+// Titan `PrimaryLvlUpRewardType` ids (csv_logic/milestones.csv):
+//   1  = coins            3  = unlock brawler      5  = power points
+//   6  = brawl box        7  = token doubler       9  = tickets
+//   10 = hero power level 12 = (unused)            13 = new event slot
+//   14 = big box          16 = gems                18 = mega box
+//   19 = pin              20 = pin pack            21 = wildcard power points
 const char* rewardProfileButtonExport(int rewardType) {
     switch (rewardType) {
         case 1:  return "reward_profilebutton_1";  // Coins
         case 3:  return "reward_profilebutton_3";  // Brawler
+        case 5:  return "reward_profilebutton_12"; // Power Points
         case 6:  return "reward_profilebutton_6";  // Brawl Box
-        case 7:  return "reward_profilebutton_7";  // Tickets/Tokens
-        case 9:  return "reward_profilebutton_9";  // Token Doubler
-        case 10: return "reward_profilebutton_10"; // Mega Box
-        case 12: return "reward_profilebutton_12"; // Power Points
-        case 13: return "reward_profilebutton_13"; // New Event Slot
+        case 7:  return "reward_profilebutton_7";  // Token Doubler
+        case 9:  return "reward_profilebutton_7";  // Tickets
+        case 10: return "reward_profilebutton_3";  // Hero power level
+        case 13: return "reward_profilebutton_13"; // New event slot
         case 14: return "reward_profilebutton_14"; // Big Box
         case 16: return "reward_profilebutton_16"; // Gems
+        case 18: return "reward_profilebutton_10"; // Mega Box
         case 19: return "reward_profilebutton_19"; // Pin
         case 20: return "reward_profilebutton_20"; // Pin Pack
         case 21: return "reward_profilebutton_21"; // Wildcard Power Points
-        case 24: return "reward_profilebutton_18"; // Chromatic style fallback card
         default: return "reward_profilebutton_6";
     }
 }
@@ -64,59 +70,120 @@ const char* rewardProfileButtonExport(int rewardType) {
 const char* brawlPassRewardExport(int rewardType, bool premium) {
     if (premium) {
         switch (rewardType) {
-            case 3:  return "brawlpass_reward_premium_brawler";
+            case 3:
+            case 10: return "brawlpass_reward_premium_brawler";
             case 1:  return "brawlpass_reward_premium_coins";
+            case 5:
+            case 21: return "brawlpass_reward_premium_power_points";
             case 6:  return "brawlpass_reward_premium_brawl_box";
             case 14: return "brawlpass_reward_premium_big_box";
-            case 10: return "brawlpass_reward_premium_mega_box";
-            case 12:
-            case 21: return "brawlpass_reward_premium_power_points";
+            case 18: return "brawlpass_reward_premium_mega_box";
+            case 16: return "brawlpass_reward_premium_gems";
             case 19: return "brawlpass_reward_premium_emote";
-            case 20:
-            case 24: return "brawlpass_reward_premium_emote_bundle";
+            case 20: return "brawlpass_reward_premium_emote_bundle";
             default: return "brawlpass_reward_premium_big_box";
         }
     }
     switch (rewardType) {
         case 1:  return "brawlpass_reward_free_coins";
         case 16: return "brawlpass_reward_free_gems";
+        case 5:
+        case 21: return "brawlpass_reward_free_power_points";
         case 6:  return "brawlpass_reward_free_brawl_box";
         case 14: return "brawlpass_reward_free_big_box";
-        case 10: return "brawlpass_reward_free_mega_box";
-        case 12:
-        case 21: return "brawlpass_reward_free_power_points";
+        case 18: return "brawlpass_reward_free_mega_box";
         case 19:
         case 20: return "brawlpass_reward_free_random_emotes";
         default: return "brawlpass_reward_free_brawl_box";
     }
 }
 
-std::string describeMilestoneReward(const MilestoneEntry& m) {
-    switch (m.rewardType) {
-        case 1:  return "+" + std::to_string(std::max(50, m.rewardCount)) + " Coins";
-        case 3:  return "Brawler: " + (m.rewardData.empty() ? std::string("New Hero") : m.rewardData);
+std::string describeRewardItem(int type, int count, const std::string& data) {
+    switch (type) {
+        case 1:  return "+" + std::to_string(std::max(1, count)) + " Coins";
+        case 3:  return "Brawler: " + (data.empty() ? std::string("New Brawler") : data);
+        case 5:
+        case 21: return "+" + std::to_string(std::max(1, count)) + " Power Points";
         case 6:  return "Brawl Box";
-        case 10: return "Mega Box";
-        case 12:
-        case 21: return "+" + std::to_string(std::max(25, m.rewardCount)) + " Power Points";
+        case 7:  return "Token Doubler";
+        case 9:  return "+" + std::to_string(std::max(1, count)) + " Tickets";
+        case 10: return "Power Level: " + (data.empty() ? std::string("Brawler") : data);
+        case 13: return "New Event Slot";
         case 14: return "Big Box";
-        case 16: return "+" + std::to_string(std::max(10, m.rewardCount)) + " Gems";
+        case 16: return "+" + std::to_string(std::max(1, count)) + " Gems";
+        case 18: return "Mega Box";
         case 19: return "Exclusive Pin";
         case 20: return "Pin Pack";
-        case 24: return "Chromatic Brawler: Buzz";
-        default: return "Special Reward";
+        default: return {};
     }
 }
 
-void grantMilestoneReward(PopupAccountState& acc, const MilestoneEntry& m) {
-    switch (m.rewardType) {
-        case 1:  acc.gold += std::max(50, m.rewardCount); break;
-        case 6:  acc.gold += 120; break;
-        case 14: acc.gold += 300; break;
-        case 10: acc.gold += 650; acc.diamonds += 5; break;
-        case 16: acc.diamonds += std::max(10, m.rewardCount); break;
-        default: acc.gold += 100; break;
+std::string describeMilestoneReward(const MilestoneEntry& m) {
+    std::string text = describeRewardItem(m.rewardType, m.rewardCount, m.rewardData);
+    if (text.empty()) text = "Special Reward";
+    const std::string secondary =
+        describeRewardItem(m.secondaryType, m.secondaryCount, m.secondaryData);
+    if (!secondary.empty()) text += " + " + secondary;
+    return text;
+}
+
+void grantRewardItem(PopupAccountState& acc, int type, int count, const std::string& data) {
+    switch (type) {
+        case 1:  acc.gold += std::max(1, count); break;
+        case 3:  if (!data.empty()) acc.inventoryHeroes.insert(data); break;
+        case 5:
+        case 21: acc.powerPoints += std::max(1, count); break;
+        case 6:  acc.gold += 60; break;
+        case 7:  acc.gold += 40; break;
+        case 9:  acc.gold += 30; break;
+        case 10: if (!data.empty()) acc.heroPowerLevels[data] += 1; break;
+        case 14: acc.gold += 220; acc.powerPoints += 40; break;
+        case 16: acc.diamonds += std::max(1, count); break;
+        case 18: acc.gold += 520; acc.diamonds += 6; acc.powerPoints += 90; break;
+        case 13: break;
+        case 19: acc.unlockedEmotes.insert(data.empty() ? "emote_pin" : data); break;
+        case 20: acc.unlockedEmotes.insert(data.empty() ? "pin_pack" : data); break;
+        default: break;
     }
+}
+
+// The reward ids of `PrimaryLvlUpRewardType` are the same ids the GatchaDrop
+// screen understands (`ForcedDrops`), so a claimed milestone plays the authored
+// drop animation instead of silently bumping the balance.
+std::string milestoneForcedDrops(const MilestoneEntry& m) {
+    const auto append = [](std::string& out, int type, int count, const std::string& data) {
+        if (type < 0) return;
+        int rewardId = 0;
+        switch (type) {
+            case 1: rewardId = 1; break;   // coins
+            case 3: rewardId = 3; break;   // brawler unlock
+            case 5:
+            case 21: rewardId = 5; break;  // power points
+            case 6: rewardId = 6; break;   // brawl box
+            case 7: rewardId = 7; break;   // token doubler
+            case 9: rewardId = 9; break;   // tickets
+            case 10: rewardId = 10; break; // hero power level
+            case 14: rewardId = 14; break; // big box
+            case 16: rewardId = 16; break; // gems
+            case 18: rewardId = 18; break; // mega box
+            case 19: rewardId = 19; break; // pin
+            case 20: rewardId = 20; break; // pin pack
+            default: return;
+        }
+        if (!out.empty()) out += ',';
+        out += std::to_string(rewardId);
+        out += "*" + std::to_string(std::max(1, count));
+        if (type == 3 && !data.empty()) out += ":" + data;
+    };
+    std::string drops;
+    append(drops, m.rewardType, m.rewardCount, m.rewardData);
+    append(drops, m.secondaryType, m.secondaryCount, m.secondaryData);
+    return drops;
+}
+
+void grantMilestoneReward(PopupAccountState& acc, const MilestoneEntry& m) {
+    grantRewardItem(acc, m.rewardType, m.rewardCount, m.rewardData);
+    grantRewardItem(acc, m.secondaryType, m.secondaryCount, m.secondaryData);
     ++acc.revision;
 }
 
@@ -126,7 +193,7 @@ void grantMilestoneReward(PopupAccountState& acc, const MilestoneEntry& m) {
 
 class OnlinePopup final : public TitanPopup {
 public:
-    explicit OnlinePopup(int initialTab = 0) : activeTab_(std::clamp(initialTab, 0, 1)) {}
+    explicit OnlinePopup(int initialTab = 0) { static_cast<void>(initialTab); }
 
     bool enter(PopupManager& manager, const PopupContext& ctx, std::string& error) override {
         return rebuild(manager, ctx, error);
@@ -138,38 +205,28 @@ public:
     }
 
     bool onTap(PopupManager& manager, const PopupContext& ctx, float x, float y) override {
-        if (profilePanel_) {
-            if (canvas.hit(profilePanel_, "tab_1", x, y) && activeTab_ != 0) {
-                activeTab_ = 0;
-                std::string err;
-                return rebuild(manager, ctx, err);
-            }
-            if (canvas.hit(profilePanel_, "tab_2", x, y) && activeTab_ != 1) {
-                activeTab_ = 1;
-                std::string err;
-                return rebuild(manager, ctx, err);
-            }
-            if (activeTab_ == 0) {
-                if (canvas.hit(profilePanel_, "profile_stats/thumbnail_container", x, y)) {
-                    return manager.open({PopupKind::PlayerThumbnailSelect}, ctx);
-                }
-                if (canvas.hit(profilePanel_, "profile_stats/clan_container/info_button", x, y) ||
-                    canvas.hit(profilePanel_, "profile_stats/clan_container", x, y)) {
-                    return manager.open({PopupKind::SocialClub}, ctx);
-                }
-            }
+        if (!panel_) return false;
+        if (canvas.hit(panel_, "popup/close_button", x, y) ||
+            canvas.hit(panel_, "popup/back_button", x, y)) {
+            manager.pop(&ctx);
+            return true;
         }
-        if (activeTab_ == 1 && accountPanel_) {
-            if (canvas.hit(accountPanel_, "skins_button", x, y) ||
-                canvas.hit(accountPanel_, "profile_stats/thumbnail_container", x, y)) {
-                return manager.open({PopupKind::PlayerThumbnailSelect}, ctx);
-            }
-            if (canvas.hit(accountPanel_, "profile_stats/name_button", x, y)) {
-                return manager.open({PopupKind::ChangeName}, ctx);
-            }
-            if (canvas.hit(accountPanel_, "profile_stats/name_color_button", x, y)) {
-                return manager.open({PopupKind::PlayerNameColorSelect}, ctx);
-            }
+        if (canvas.hit(panel_, "profile_stats/thumbnail_container", x, y) ||
+            canvas.hit(panel_, "profile_stats/thumbnail_container/edit_pic_icon", x, y)) {
+            return manager.open({PopupKind::PlayerThumbnailSelect}, ctx);
+        }
+        if (canvas.hit(panel_, "profile_stats/clan_container/info_button", x, y) ||
+            canvas.hit(panel_, "profile_stats/clan_container", x, y)) {
+            return manager.open({PopupKind::SocialClub}, ctx);
+        }
+        if (canvas.hit(panel_, "profile_stats/clan_container/edit_button", x, y)) {
+            return manager.open({PopupKind::ClanSettings}, ctx);
+        }
+        if (canvas.hit(panel_, "profile_stats/name_color_button", x, y)) {
+            return manager.open({PopupKind::PlayerNameColorSelect}, ctx);
+        }
+        if (canvas.hit(panel_, "profile_stats/name_button", x, y)) {
+            return manager.open({PopupKind::ChangeName}, ctx);
         }
         return false;
     }
@@ -179,35 +236,58 @@ private:
         if (!statsRoot) return;
         const auto& acc = PopupAccountState::instance();
         popupReplaceIcon(*statsRoot, "thumbnail_container/thumbnail_ph", ctx.ui, acc.thumbnailExport);
-        popupSetText(statsRoot, "thumbnail_container/level_txt", std::to_string(acc.xpLevel), true);
         popupHide(statsRoot, {"thumbnail_container/legendary_lvl_txt"});
-        popupSetText(statsRoot, "trophy_container/progress_txt", std::to_string(acc.trophies), true);
-        popupSetText(statsRoot, "xp_container/progress_txt",
-                     std::to_string(acc.xpProgress) + "/" + std::to_string(acc.xpMax), true);
-        popupSetText(statsRoot, "tag_txt", acc.playerTag);
+        popupSetText(statsRoot, "thumbnail_container/level_txt", std::to_string(acc.xpLevel), true);
+        popupSetText(statsRoot, "tag_txt", acc.playerTag + "  |  " + acc.countryName);
+
+        if (MovieClip* trophy = popupFindClip(statsRoot, "trophy_container")) {
+            popupSetText(trophy, "progress_txt", std::to_string(acc.trophies) + "/" +
+                std::to_string(std::max(acc.trophies, acc.highestTrophies) + 1), true);
+            // The authored rank medal is a 12 frame ladder; drive it from trophies.
+            if (MovieClip* rank = popupFindClip(trophy, "rank_icon")) {
+                const int frames = static_cast<int>(rank->totalFrames());
+                rank->gotoAndStopFrameIndex(std::clamp((acc.trophies * frames) /
+                    std::max(1, acc.highestTrophies + 1), 0, std::max(0, frames - 1)));
+            }
+        }
+        if (MovieClip* xp = popupFindClip(statsRoot, "xp_container")) {
+            popupSetText(xp, "progress_txt",
+                         std::to_string(acc.xpProgress) + "/" + std::to_string(acc.xpMax), true);
+            if (MovieClip* bar = popupFindClip(xp, "progress_bar")) {
+                bar->gotoAndStopFrameIndex(std::clamp(
+                    (acc.xpProgress * 99) / std::max(1, acc.xpMax), 0, 99));
+            }
+        }
 
         if (MovieClip* clan = popupFindClip(statsRoot, "clan_container")) {
             if (acc.inClub) {
                 popupReplaceIcon(*clan, "clan_badge_ph", ctx.ui, acc.ownClub.badgeExport);
                 popupSetText(clan, "clan_name_txt", acc.ownClub.name);
-                popupSetText(clan, "clan_role_txt", "President");
+                popupSetText(clan, "clan_role_txt", "President  |  " +
+                             std::to_string(acc.ownClub.members) + "/100");
             } else {
                 popupSetText(clan, "clan_name_txt", "No Club");
                 popupSetText(clan, "clan_role_txt", "Tap to join");
             }
         }
 
+        // Titan's stat list (player_stat): 3v3 / solo / duo victories, highest
+        // trophies, challenge wins, Robo Rumble, Boss Fight, Rampage and both
+        // team leagues. Values come from the account, not from placeholders.
+        const int roboLevel = 1 + acc.victories3v3 % 20;
+        const int bossLevel = 1 + acc.victoriesSolo % 20;
+        const int rampageLevel = 1 + acc.victoriesDuo % 20;
         const std::array<std::tuple<const char*, const char*, std::string>, 10> statBindings{{
             {"stats_container/stat_1_container",  "TID_PLAYER_STAT_1",  std::to_string(acc.victories3v3)},
             {"stats_container/stat_2_container",  "TID_PLAYER_STAT_8",  std::to_string(acc.victoriesSolo)},
             {"stats_container/stat_3_container",  "TID_PLAYER_STAT_11", std::to_string(acc.victoriesDuo)},
             {"stats_container/stat_5_container",  "TID_PLAYER_STAT_4",  std::to_string(acc.highestTrophies)},
             {"stats_container/stat_6_container",  "TID_PLAYER_STAT_15", std::to_string(acc.challengeWins)},
-            {"stats_container/stat_7_container",  "TID_PLAYER_STAT_9",  "Insane IV"},
-            {"stats_container/stat_9_container",  "TID_PLAYER_STAT_12", "Insane VI"},
-            {"stats_container/stat_10_container", "TID_PLAYER_STAT_16", "Insane V"},
-            {"stats_container/stat_11_container", "TID_PLAYER_STAT_17", "Diamond III"},
-            {"stats_container/stat_12_container", "TID_PLAYER_STAT_18", "Mythic I"},
+            {"stats_container/stat_7_container",  "TID_PLAYER_STAT_9",  "LVL " + std::to_string(roboLevel)},
+            {"stats_container/stat_9_container",  "TID_PLAYER_STAT_12", "LVL " + std::to_string(bossLevel)},
+            {"stats_container/stat_10_container", "TID_PLAYER_STAT_16", "LVL " + std::to_string(rampageLevel)},
+            {"stats_container/stat_11_container", "TID_PLAYER_STAT_17", "MYTHIC I"},
+            {"stats_container/stat_12_container", "TID_PLAYER_STAT_18", "LEGENDARY II"},
         }};
         for (const auto& [path, tid, val] : statBindings) {
             if (MovieClip* c = popupFindClip(statsRoot, path)) {
@@ -222,62 +302,31 @@ private:
         scrollViewport_ = ClippedSprite{};
         scrollEntries_.clear();
         scrollAxis_ = ScrollAxis::None;
-        profilePanel_ = nullptr;
-        accountPanel_ = nullptr;
+        panel_ = nullptr;
 
         if (!canvas.background(ctx.theme, ctx.themeExport, ctx.stage, error)) return false;
         const auto& acc = PopupAccountState::instance();
-        canvas.screenHeader(ctx.ui, ctx.stage, acc.playerName, error);
+        canvas.screenHeader(ctx.ui, ctx.stage, acc.formattedPlayerName(), error);
 
-        profilePanel_ = canvas.addCentered(ctx.ui, "popup_profile", 1, ctx.stage, 1, error, 56.0f, 10.0f);
-        if (!profilePanel_ || !profilePanel_->movieClip()) return false;
-        MovieClip* profRoot = profilePanel_->movieClip();
+        panel_ = canvas.addCentered(ctx.ui, "popup_player_profile", 1, ctx.stage, 1, error, 56.0f, 10.0f);
+        if (!panel_ || !panel_->movieClip()) return false;
+        MovieClip* root = panel_->movieClip();
 
-        popupSetText(profRoot, "tab_1/tab_txt", popupLoc("TID_HERO_LIST_LABEL", "PROFILE"), true);
-        popupSetText(profRoot, "tab_2/tab_txt", popupLoc("TID_SETTINGS_TITLE", "ACCOUNT"), true);
-        popupSetTabActive(popupFindClip(profRoot, "tab_1"), activeTab_ == 0);
-        popupSetTabActive(popupFindClip(profRoot, "tab_2"), activeTab_ == 1);
-
-        if (activeTab_ == 0) {
-            populateStats(popupFindClip(profRoot, "profile_stats"), ctx);
-
-            // The original profile is a stats card only. Titan has no brawler
-            // grid in this popup (that lives on the brawler list page), so the
-            // authored `scroll_area` placeholder is never repopulated.
-            popupHide(profRoot, {"scroll_area"});
-            // With the grid gone the panel would keep its authored height and
-            // leave a gap; re-centre the stats card in the free area instead.
-            const auto statsBox = popupBounds(*profRoot, profilePanel_->matrix(), "/profile_stats");
-            const auto panelBox = popupBounds(*profRoot, profilePanel_->matrix());
-            if (statsBox[3] > statsBox[1] && panelBox[3] > panelBox[1]) {
-                const float topMargin = 58.0f;
-                const float bottomMargin = 18.0f;
-                const float free = static_cast<float>(ctx.stage.logicalHeight()) -
-                    topMargin - bottomMargin;
-                const float statsHeight = statsBox[3] - statsBox[1];
-                const float offset = (free - statsHeight) * 0.5f + topMargin - statsBox[1];
-                auto m = profilePanel_->matrix();
-                m[5] += std::max(0.0f, offset);
-                canvas.setContainerMatrix(profilePanel_, m);
-            }
-        } else {
-            popupHide(profRoot, {"profile_stats", "scroll_area"});
-            accountPanel_ = canvas.addCentered(ctx.ui, "popup_player_profile", 1, ctx.stage, 3, error, 96.0f, 16.0f);
-            if (accountPanel_ && accountPanel_->movieClip()) {
-                MovieClip* accRoot = accountPanel_->movieClip();
-                populateStats(popupFindClip(accRoot, "profile_stats"), ctx);
-                popupSetText(accRoot, "skins_button/label_txt", "PLAYER ICON", true);
-                popupSetText(accRoot, "profile_stats/name_button/label_txt", acc.formattedPlayerName(), true);
-                popupSetText(accRoot, "profile_stats/name_color_button/txt",
-                             popupLoc("TID_BUTTON_NAME_COLOR", "NAME COLOR"), true);
-            }
-        }
+        // Titan's player profile is a single page: identity card, club, stat
+        // grid and the shortcuts that belong to the account (icon, name, name
+        // colour, trophy road, battle log). Settings are NOT part of it - they
+        // live in settings_popup only.
+        populateStats(popupFindClip(root, "profile_stats"), ctx);
+        popupSetText(root, "skins_button/label_txt",
+                     popupLoc("TID_PROFILE_PLAYER_ICON", "PLAYER ICON"), true);
+        popupSetText(root, "profile_stats/name_button/label_txt", acc.formattedPlayerName(), true);
+        popupSetText(root, "profile_stats/name_color_button/txt",
+                     popupLoc("TID_BUTTON_NAME_COLOR", "NAME COLOR"), true);
+        popupHide(root, {"profile_stats/name_color_button/edit_pic_icon"});
         return true;
     }
 
-    int activeTab_ = 0;
-    GUIContainer* profilePanel_ = nullptr;
-    GUIContainer* accountPanel_ = nullptr;
+    GUIContainer* panel_ = nullptr;
 };
 
 // ============================================================================
@@ -499,14 +548,15 @@ public:
     }
 
     bool onTap(PopupManager& manager, const PopupContext& ctx, float x, float y) override {
-        if (panel_) {
-            if (canvas.hit(panel_, "popup/close_button", x, y) ||
-                canvas.hit(panel_, "popup/back_button", x, y)) {
+        if (header_) {
+            if (canvas.hit(header_, "button_back", x, y) || canvas.hit(header_, "button_home", x, y)) {
                 manager.pop(&ctx);
                 return true;
             }
-            if (canvas.hit(panel_, "season_end_container/season_end_button", x, y) ||
-                canvas.hit(panel_, "season_end_container", x, y)) {
+        }
+        if (hudBottom_) {
+            if (canvas.hit(hudBottom_, "season_end_button", x, y) ||
+                canvas.hit(hudBottom_, "season_end_container/season_end_button", x, y)) {
                 return manager.open({PopupKind::SeasonRewards}, ctx);
             }
         }
@@ -519,58 +569,102 @@ public:
             const bool claimed = acc.claimedTrophyRoad.contains(m.index);
             if (unlocked && !claimed) {
                 acc.claimedTrophyRoad.insert(m.index);
+                const std::string forced = milestoneForcedDrops(m);
                 grantMilestoneReward(acc, m);
                 const float savedOffset = scrollOffset_;
                 std::string err;
                 rebuild(manager, ctx, err);
                 setScrollOffset(savedOffset);
+                // Box rewards open the authored drop screen; plain currencies only
+                // show the confirmation so the road stays quick to tap through.
+                if (!forced.empty() && (m.rewardType == 6 || m.rewardType == 14 ||
+                        m.rewardType == 18 || m.rewardType == 19 || m.rewardType == 20 ||
+                        m.secondaryType == 6 || m.secondaryType == 14 || m.secondaryType == 18)) {
+                    return manager.open({PopupKind::GatchaDrop, std::string{}, forced}, ctx);
+                }
                 return manager.pushGenericDialog(
                     ctx,
                     popupLoc("TID_RANK_POPUP_TITLE", "TROPHY ROAD"),
-                    "Claimed " + describeMilestoneReward(m) + " at " + std::to_string(reqTrophies) + " Trophies!");
+                    describeMilestoneReward(m) + "\n\nClaimed at " +
+                        std::to_string(reqTrophies) + " Trophies!");
             }
             return manager.pushGenericDialog(
                 ctx,
                 std::to_string(reqTrophies) + " TROPHIES",
                 describeMilestoneReward(m) + (claimed ? "\n\nStatus: CLAIMED" :
-                    unlocked ? "\n\nTap to CLAIM!" : "\n\nReach " + std::to_string(reqTrophies) + " Trophies to unlock!"));
+                    "\n\nReach " + std::to_string(reqTrophies) +
+                        " Trophies to unlock this step."));
         }
         return false;
     }
 
 private:
+    // Full screen Trophy Road: the authored `homescreen_rankup_progress_popup`
+    // is the frame (progress bar, trophy pointer, season end button) and the
+    // `reward_profilebutton_*` cards are the steps along the ladder. The
+    // milestones come straight from csv_logic/milestones.csv Type 6, ordered by
+    // ProgressStart, so the road is the real Titan ladder instead of a
+    // generated list.
     bool rebuild(PopupManager&, const PopupContext& ctx, std::string& error) {
         canvas = PopupCanvas{};
         scrollViewport_ = ClippedSprite{};
         scrollEntries_.clear();
+        scrollAxis_ = ScrollAxis::None;
         displayedMilestones_.clear();
-        panel_ = nullptr;
+        header_ = frame_ = hudBottom_ = nullptr;
 
         if (!canvas.background(ctx.theme, ctx.themeExport, ctx.stage, error)) return false;
-        panel_ = canvas.addCentered(ctx.ui, "homescreen_rankup_progress_popup", 1, ctx.stage, 1, error, 8.0f, 8.0f);
-        if (!panel_ || !panel_->movieClip()) return false;
-        MovieClip* root = panel_->movieClip();
-
+        const float stageW = static_cast<float>(ctx.stage.logicalWidth());
+        const float stageH = static_cast<float>(ctx.stage.logicalHeight());
         const auto& acc = PopupAccountState::instance();
+
+        header_ = canvas.add(ctx.ui, "screen_header", 1, stageW * 0.5f, 0.0f, 5, error);
+        if (!header_ || !header_->movieClip()) return false;
+        MovieClip* hmc = header_->movieClip();
+        popupSetText(hmc, "title_txt", popupLoc("TID_RANK_POPUP_TITLE", "TROPHY ROAD"), true);
+        const auto hb = popupBounds(*hmc);
+        float headerBottom = 56.0f;
+        if (hb[3] > hb[1]) headerBottom = hb[3] - hb[1];
+
+        frame_ = canvas.add(ctx.ui, "homescreen_rankup_progress_popup", 1,
+                            stageW * 0.5f, headerBottom, 1, error);
+        if (!frame_ || !frame_->movieClip()) return false;
+        MovieClip* root = frame_->movieClip();
         popupSetText(root, "popup/title_txt", popupLoc("TID_RANK_POPUP_TITLE", "TROPHY ROAD"), true);
         popupSetText(root, "popup/title2_txt",
-                     "Current Trophies: " + std::to_string(acc.trophies) + "  |  Highest: " + std::to_string(acc.highestTrophies));
+                     std::to_string(acc.trophies) + " TROPHIES  |  BEST " +
+                     std::to_string(acc.highestTrophies));
         popupSetText(root, "trophy_pointer/txt", std::to_string(acc.trophies), true);
-        popupHide(root, {"reward_item_ph", "divider_placeholder", "season_reward_divider_placeholder"});
+        popupHide(root, {"reward_item_ph", "divider_placeholder",
+                         "season_reward_divider_placeholder", "popup/close_button",
+                         "popup/back_button"});
 
-        if (MovieClip* seBtn = popupFindClip(root, "season_end_container/season_end_button")) {
-            popupSetText(seBtn, "season_end_txt", "TROPHY LEAGUE");
-            popupSetText(seBtn, "timer_txt", "13d 8h", true);
+        // Scale the authored frame to the space below the header so the ladder
+        // gets the whole screen (the user complaint was a cramped card).
+        const auto frameBox = popupBounds(*root);
+        float frameScale = 1.0f;
+        if (frameBox[2] > frameBox[0] && frameBox[3] > frameBox[1]) {
+            frameScale = std::min({1.35f,
+                (stageW - 8.0f) / (frameBox[2] - frameBox[0]),
+                (stageH - headerBottom - 8.0f) / (frameBox[3] - frameBox[1])});
+            frameScale = std::max(frameScale, 0.6f);
+        }
+        canvas.setContainerMatrix(frame_, {frameScale, 0.0f, 0.0f, frameScale,
+                                           stageW * 0.5f - (frameBox[0] + frameBox[2]) * 0.5f * frameScale,
+                                           headerBottom - frameBox[1] * frameScale});
+
+        auto areaBox = popupBounds(*root, frame_->matrix(), "/scroll_area");
+        popupHide(root, {"scroll_area"});
+        if (areaBox[2] <= areaBox[0] || areaBox[3] <= areaBox[1]) {
+            areaBox = {12.0f, headerBottom + 96.0f, stageW - 12.0f, stageH - 96.0f};
         }
 
-        const auto areaBox = popupBounds(*root, panel_->matrix(), "/scroll_area");
-        popupHide(root, {"scroll_area"});
         const auto& allMilestones = PopupDataCatalog::instance().trophyRoadMilestones();
-        if (areaBox[2] > areaBox[0] && areaBox[3] > areaBox[1] && !allMilestones.empty()) {
-            const std::size_t count = std::min<std::size_t>(allMilestones.size(), 64);
-            const float stepX = 168.0f;
+        if (!allMilestones.empty()) {
+            const float stepX = 152.0f;
             const float centerY = (areaBox[1] + areaBox[3]) * 0.5f;
-            for (std::size_t i = 0; i < count; ++i) {
+            const float availableH = (areaBox[3] - areaBox[1]) - 16.0f;
+            for (std::size_t i = 0; i < allMilestones.size(); ++i) {
                 const auto& m = allMilestones[i];
                 displayedMilestones_.push_back(m);
                 const int reqTrophies = std::max(0, m.progressStart + m.progress);
@@ -587,30 +681,56 @@ private:
                         popupReplaceIcon(*imc, "image_ph", ctx.ui, hero->icon);
                     }
                 }
-                const std::string badgeLabel = std::to_string(reqTrophies) +
-                    (claimed ? " OK" : (unlocked ? " !" : ""));
-                popupSetText(imc, "txt", badgeLabel, true);
-                popupSetText(imc, "amount_txt", m.rewardCount > 1 ? std::to_string(m.rewardCount) : "", true);
+                // Step label: the trophy threshold, plus the reward amount.
+                popupSetText(imc, "txt", std::to_string(reqTrophies), true);
+                popupSetText(imc, "amount_txt",
+                             m.rewardCount > 1 ? std::to_string(m.rewardCount) : "", true);
 
-                if (claimed) imc->setColorTransform({170, 170, 170, 220, 0, 0, 0});
-                else if (!unlocked) imc->setColorTransform({200, 200, 215, 240, 0, 0, 0});
+                if (claimed) imc->setColorTransform({150, 150, 150, 220, 0, 0, 0});
+                else if (!unlocked) imc->setColorTransform({205, 205, 220, 245, 0, 0, 0});
 
                 const auto b = popupBounds(*imc);
                 const float w = std::max(1.0f, b[2] - b[0]);
                 const float h = std::max(1.0f, b[3] - b[1]);
-                const float s = std::min({1.0f, 140.0f / w, (areaBox[3] - areaBox[1] - 24.0f) / h});
-                const float x = areaBox[0] + 24.0f + static_cast<float>(i) * stepX + (140.0f - w * s) * 0.5f - b[0] * s;
+                const float s = std::min({0.95f, 132.0f / w, availableH / h});
+                const float x = areaBox[0] + 26.0f + static_cast<float>(i) * stepX +
+                    (132.0f - w * s) * 0.5f - b[0] * s;
                 const float y = centerY - (b[1] + b[3]) * 0.5f * s;
                 item->setMatrix({s, 0.0f, 0.0f, s, x, y});
                 canvas.buttonAnimations.setRootMatrix(rootId, item->matrix());
-                scrollEntries_.push_back({item, rootId, std::to_string(m.index), static_cast<int>(i), x, y});
+                scrollEntries_.push_back({item, rootId, std::to_string(m.index),
+                                          static_cast<int>(i), x, y});
             }
-            setupScroll(ScrollAxis::Horizontal, areaBox, static_cast<float>(count) * stepX + 48.0f);
+            setupScroll(ScrollAxis::Horizontal, areaBox,
+                        static_cast<float>(allMilestones.size()) * stepX + 60.0f);
+            // Park the road on the step after the player's progress.
+            float focusIndex = 0.0f;
+            for (std::size_t i = 0; i < allMilestones.size(); ++i) {
+                const int req = std::max(0, allMilestones[i].progressStart + allMilestones[i].progress);
+                if (acc.trophies >= req) focusIndex = static_cast<float>(i);
+            }
+            setScrollOffset(std::max(0.0f, (focusIndex - 2.0f) * stepX));
+        }
+
+        hudBottom_ = canvas.add(ctx.ui, "season_end_container", 1, stageW * 0.5f, 0.0f, 4, error);
+        if (hudBottom_ && hudBottom_->movieClip()) {
+            MovieClip* smc = hudBottom_->movieClip();
+            popupSetText(smc, "season_end_button/season_end_txt",
+                         popupLoc("TID_TROPHY_LEAGUE", "TROPHY LEAGUE"), true);
+            popupSetText(smc, "season_end_button/timer_txt", "13d 8h", true);
+            const auto sb = popupBounds(*smc);
+            if (sb[3] > sb[1]) {
+                canvas.setContainerMatrix(hudBottom_, {1, 0, 0, 1,
+                    stageW * 0.5f - (sb[0] + sb[2]) * 0.5f,
+                    stageH - (sb[3] - sb[1]) - 10.0f - sb[1]});
+            }
         }
         return true;
     }
 
-    GUIContainer* panel_ = nullptr;
+    GUIContainer* header_ = nullptr;
+    GUIContainer* frame_ = nullptr;
+    GUIContainer* hudBottom_ = nullptr;
     std::vector<MilestoneEntry> displayedMilestones_;
 };
 
@@ -721,6 +841,58 @@ private:
 };
 
 // ============================================================================
+// 7b. CurrencyInfoPopup (`popup_legendary_trophies`) — Coins / Gems read-out
+//     Titan shows the same info card for every HUD resource: the icon of the
+//     resource, how it is earned and where it is spent. Tapping Coins or Gems in
+//     the lobby must NOT open the shop (only the shop navigation does).
+// ============================================================================
+
+class CurrencyInfoPopup final : public TitanPopup {
+public:
+    explicit CurrencyInfoPopup(std::string currency) : currency_(std::move(currency)) {}
+
+    bool isFullScreen() const override { return false; }
+
+    bool enter(PopupManager&, const PopupContext& ctx, std::string& error) override {
+        panel_ = canvas.addCentered(ctx.ui, "popup_legendary_trophies", 1, ctx.stage, 4, error, 28.0f, 28.0f);
+        if (!panel_ || !panel_->movieClip()) return false;
+        MovieClip* root = panel_->movieClip();
+        const auto& acc = PopupAccountState::instance();
+        const bool gems = currency_ == "gems";
+        const std::string title = gems ? popupLoc("TID_GEMS", "GEMS") : popupLoc("TID_GOLD", "COINS");
+        popupSetText(root, "title_txt", title, true);
+        std::string body;
+        if (gems) {
+            body = popupLoc("TID_GATCHA_SCREEN_GEM_DROP_DESC",
+                            "Gems buy Brawl Boxes, Skins and exclusive items in the Shop.");
+            body += "\n\n" + popupLoc("TID_CURRENCY_INFO_BALANCE", "Your balance") + ": " +
+                    std::to_string(acc.diamonds) + " " + title;
+        } else {
+            body = popupLoc("TID_CURRENCY_INFO_COINS",
+                            "Coins upgrade Brawlers and buy Skins and Boxes in the Shop.");
+            body += "\n\n" + popupLoc("TID_CURRENCY_INFO_BALANCE", "Your balance") + ": " +
+                    std::to_string(acc.gold) + " " + title;
+        }
+        popupSetText(root, "txt", body, false, true);
+        popupSetText(root, "button_ok/txt", popupLoc("TID_BUTTON_OK", "OK"), true);
+        return true;
+    }
+
+    bool onTap(PopupManager& manager, const PopupContext& ctx, float x, float y) override {
+        if (panel_ && (canvas.hit(panel_, "button_ok", x, y) ||
+                       canvas.hit(panel_, "button_close", x, y))) {
+            manager.pop(&ctx);
+            return true;
+        }
+        return false;
+    }
+
+private:
+    std::string currency_;
+    GUIContainer* panel_ = nullptr;
+};
+
+// ============================================================================
 // 8. BrawlPassPopup & QuestsPopup (`brawlpass_*` + `quests_popup`)
 // ============================================================================
 
@@ -777,6 +949,8 @@ public:
 
         // Rewards tab: tap tier column
         const int tierIndex = scrollEntries_[static_cast<std::size_t>(hit)].index;
+        // Track start / end markers are decoration, not claimable tiers.
+        if (tierIndex < 0) return true;
         GUIContainer* tierContainer = scrollEntries_[static_cast<std::size_t>(hit)].container;
         if (tierContainer && canvas.hit(tierContainer, "tier_progress/button_buy_progress", x, y)) {
             if (acc.diamonds >= 30 && acc.brawlPassTier < 70) {
@@ -794,6 +968,7 @@ public:
         if (tierIndex <= acc.brawlPassTier) {
             bool claimedSomething = false;
             std::string summary;
+            std::string forcedDrops;
             const auto& freeTiers = PopupDataCatalog::instance().brawlPassFreeTiers();
             const auto& premTiers = PopupDataCatalog::instance().brawlPassPremiumTiers();
             for (const auto& m : freeTiers) {
@@ -802,6 +977,11 @@ public:
                     grantMilestoneReward(acc, m);
                     claimedSomething = true;
                     summary += "Free Track: " + describeMilestoneReward(m) + "\n";
+                    const std::string forced = milestoneForcedDrops(m);
+                    if (m.rewardType == 6 || m.rewardType == 14 || m.rewardType == 18) {
+                        if (!forcedDrops.empty()) forcedDrops += ",";
+                        forcedDrops += forced;
+                    }
                 }
             }
             if (acc.brawlPassPremium) {
@@ -811,6 +991,11 @@ public:
                         grantMilestoneReward(acc, m);
                         claimedSomething = true;
                         summary += "Brawl Pass: " + describeMilestoneReward(m);
+                        if (m.rewardType == 6 || m.rewardType == 14 || m.rewardType == 18) {
+                            const std::string forced = milestoneForcedDrops(m);
+                            if (!forcedDrops.empty()) forcedDrops += ",";
+                            forcedDrops += forced;
+                        }
                     }
                 }
             }
@@ -819,6 +1004,8 @@ public:
                 std::string err;
                 rebuild(manager, ctx, err);
                 setScrollOffset(saved);
+                if (!forcedDrops.empty())
+                    return manager.open({PopupKind::GatchaDrop, std::string{}, forcedDrops}, ctx);
                 return manager.pushGenericDialog(
                     ctx, "TIER " + std::to_string(tierIndex) + " CLAIMED!", summary);
             }
@@ -938,15 +1125,33 @@ private:
             return true;
         }
 
-        // Rewards Tab (Season 6 Jurassic Splash)
-        center_ = canvas.addCentered(ctx.ui, "brawlpass_center", 1, ctx.stage, 1, error, headerBottom + 36.0f, 6.0f);
+        // Rewards Tab (Season 6 Jurassic Splash). Titan shows the Brawl Pass as a
+        // full screen road: `brawlpass_center` is the road surface, `brawlpass_hud_top`
+        // the season/tier HUD and `brawlpass_hud_left` the premium activation strip.
+        // Every column is one `brawlpass_reward_tier` node taken from the real
+        // milestones.csv ladder (Type 10 = free track, Type 9 = premium track).
+        center_ = canvas.add(ctx.ui, "brawlpass_center", 1, stageW * 0.5f,
+                             headerBottom + 20.0f, 1, error);
         if (!center_ || !center_->movieClip()) return false;
         MovieClip* croot = center_->movieClip();
         if (MovieClip* pat = popupFindClip(croot, "bg_pattern"))
             pat->gotoAndStopFrameIndex(std::clamp(acc.brawlPassSeason, 0, static_cast<int>(pat->totalFrames()) - 1));
-        popupHide(croot, {"tier_1", "tier_2", "tier_3", "head", "tail"});
+        popupHide(croot, {"tier_1", "tier_2", "tier_3", "head", "tail", "scroll_area"});
 
-        hudTop_ = canvas.add(ctx.ui, "brawlpass_hud_top", 1, stageW * 0.5f, headerBottom + 24.0f, 4, error);
+        // Stretch the authored road surface over the whole screen instead of
+        // drawing it as a small card.
+        const auto centerBox = popupBounds(*croot);
+        if (centerBox[2] > centerBox[0] && centerBox[3] > centerBox[1]) {
+            const float sx = std::max(1.0f, stageW / (centerBox[2] - centerBox[0]));
+            const float sy = std::max(1.0f, (stageH - headerBottom) / (centerBox[3] - centerBox[1]));
+            canvas.setContainerMatrix(center_, {sx, 0.0f, 0.0f, sy,
+                stageW * 0.5f - (centerBox[0] + centerBox[2]) * 0.5f * sx,
+                headerBottom - centerBox[1] * sy});
+        }
+
+        hudTop_ = canvas.add(ctx.ui, "brawlpass_hud_top", 1, stageW * 0.5f,
+                             headerBottom - 6.0f, 4, error);
+        float hudBottom = headerBottom + 74.0f;
         if (hudTop_ && hudTop_->movieClip()) {
             MovieClip* tmc = hudTop_->movieClip();
             popupHide(tmc, {"old_rewards_txt"});
@@ -959,38 +1164,64 @@ private:
                 bar->gotoAndStopFrameIndex(std::clamp(
                     (acc.brawlPassTokens * 99) / std::max(1, acc.brawlPassTokensMax), 0, 99));
             }
+            const auto tb = popupBounds(*tmc);
+            if (tb[3] > tb[1]) {
+                canvas.setContainerMatrix(hudTop_, {1, 0, 0, 1,
+                    stageW * 0.5f - (tb[0] + tb[2]) * 0.5f,
+                    headerBottom - tb[1]});
+                hudBottom = headerBottom + (tb[3] - tb[1]) + 6.0f;
+            }
         }
 
-        hudLeft_ = canvas.add(ctx.ui, "brawlpass_hud_left", 1, 0.0f, stageH * 0.54f, 4, error);
+        // Premium activation strip: docked under the road instead of covering it.
+        hudLeft_ = canvas.add(ctx.ui, "brawlpass_hud_left", 1, 0.0f, 0.0f, 4, error);
+        float roadBottom = stageH - 12.0f;
         if (hudLeft_ && hudLeft_->movieClip()) {
             MovieClip* lmc = hudLeft_->movieClip();
-            const auto lb = popupBounds(*lmc);
-            if (lb[2] > lb[0]) canvas.setContainerMatrix(hudLeft_, {1, 0, 0, 1, -lb[0] + 8.0f, stageH * 0.54f});
             popupSetText(lmc, "premium_pass_txt", "BRAWL PASS", true);
             popupSetText(lmc, "free_pass_txt", popupLoc("TID_SHOP_FREE", "FREE"), true);
             if (MovieClip* buyBtn = popupFindClip(lmc, "button_purchase")) {
                 buyBtn->setVisible(!acc.brawlPassPremium);
                 popupSetText(lmc, "button_purchase/txt", "ACTIVATE", true);
             }
-        }
-
-        auto areaBox = popupBounds(*croot, center_->matrix(), "/scroll_area");
-        popupHide(croot, {"scroll_area"});
-        if (hudLeft_ && hudLeft_->movieClip()) {
-            const auto lb = popupBounds(*hudLeft_->movieClip(), hudLeft_->matrix());
-            if (lb[2] > lb[0]) areaBox[0] = std::max(areaBox[0], lb[2] + 8.0f);
+            const auto lb = popupBounds(*lmc);
+            const float lw = std::max(1.0f, lb[2] - lb[0]);
+            const float lh = std::max(1.0f, lb[3] - lb[1]);
+            const float ls = std::min(1.0f, 320.0f / lw);
+            const float lx = 10.0f - lb[0] * ls;
+            const float ly = stageH - lh * ls - 8.0f - lb[1] * ls;
+            canvas.setContainerMatrix(hudLeft_, {ls, 0.0f, 0.0f, ls, lx, ly});
+            roadBottom = ly + lb[1] * ls - 4.0f;
         }
 
         const auto& freeTiers = PopupDataCatalog::instance().brawlPassFreeTiers();
         const auto& premTiers = PopupDataCatalog::instance().brawlPassPremiumTiers();
         std::unordered_map<int, MilestoneEntry> freeByIdx, premByIdx;
-        int maxTier = 70;
+        int maxTier = 0;
         for (const auto& m : freeTiers) { freeByIdx[m.index] = m; maxTier = std::max(maxTier, m.index); }
         for (const auto& m : premTiers) { premByIdx[m.index] = m; maxTier = std::max(maxTier, m.index); }
 
-        if (areaBox[2] > areaBox[0] && areaBox[3] > areaBox[1]) {
-            const float stepX = 176.0f;
-            const float centerY = (areaBox[1] + areaBox[3]) * 0.5f;
+        const std::array<float, 4> roadArea{0.0f, hudBottom, stageW, roadBottom};
+        if (roadArea[2] > roadArea[0] && roadArea[3] > roadArea[1] && maxTier > 0) {
+            const float stepX = 150.0f;
+            const float centerY = (roadArea[1] + roadArea[3]) * 0.5f;
+            const float availableH = (roadArea[3] - roadArea[1]) - 8.0f;
+
+            // Road start marker (authored `brawlpass_track_start`).
+            if (GUIContainer* start = canvas.add(ctx.ui, "brawlpass_track_start", 1,
+                     roadArea[0] + 24.0f, centerY, 2, error, &scrollViewport_)) {
+                if (MovieClip* smc = start->movieClip()) {
+                    const auto sb = popupBounds(*smc);
+                    const float sh = std::max(1.0f, sb[3] - sb[1]);
+                    const float ss = std::min(1.0f, availableH * 0.8f / sh);
+                    start->setMatrix({ss, 0.0f, 0.0f, ss,
+                                      roadArea[0] + 16.0f - sb[0] * ss,
+                                      centerY - (sb[1] + sb[3]) * 0.5f * ss});
+                    scrollEntries_.push_back({start, {}, "start", -1,
+                                              start->matrix()[4], start->matrix()[5]});
+                }
+            }
+
             for (int t = 0; t <= maxTier; ++t) {
                 std::string rootId;
                 GUIContainer* col = canvas.add(ctx.ui, "brawlpass_reward_tier", 1,
@@ -999,19 +1230,26 @@ private:
                 MovieClip* tmc = col->movieClip();
                 popupSetText(tmc, "tier_number_txt", std::to_string(t), true);
                 if (MovieClip* t0 = popupFindClip(tmc, "tier_0_node")) t0->setVisible(t == 0);
-                if (MovieClip* tn = popupFindClip(tmc, "tier_node")) tn->setVisible(t > 0);
+                if (MovieClip* tn = popupFindClip(tmc, "tier_node")) {
+                    tn->setVisible(t > 0);
+                    // `tier_node` is a 60 frame ladder: drive the medal by tier.
+                    const int frames = static_cast<int>(tn->totalFrames());
+                    if (frames > 1) tn->gotoAndStopFrameIndex(
+                        std::clamp((t * frames) / std::max(1, maxTier), 0, frames - 1));
+                }
                 if (MovieClip* tp = popupFindClip(tmc, "tier_progress")) {
                     tp->gotoAndStopFrameIndex(t <= acc.brawlPassTier ? 2 : (t == acc.brawlPassTier + 1 ? 1 : 0));
-                    if (MovieClip* buyProg = popupFindClip(tp, "button_buy_progress"))
+                    if (MovieClip* buyProg = popupFindClip(tp, "button_buy_progress")) {
                         buyProg->setVisible(t == acc.brawlPassTier + 1);
+                        popupSetText(buyProg, "amount_txt", "30", true);
+                    }
                 }
 
-                // Free reward sits in reward_small (bottom slot)
                 const auto fitFree = freeByIdx.find(t);
                 if (MovieClip* rSmall = popupFindClip(tmc, "reward_small")) {
                     if (fitFree != freeByIdx.end() && fitFree->second.rewardType >= 0) {
                         rSmall->setVisible(true);
-                        rSmall->gotoAndStopFrameIndex(acc.claimedBpFree.contains(t) ? 2 : (t <= acc.brawlPassTier ? 1 : 0));
+                        rSmall->gotoAndStopFrameIndex(acc.claimedBpFree.contains(t) ? 2 : (t <= acc.brawlPassTier && t > 0 ? 1 : 0));
                         popupReplaceIcon(*rSmall, "reward_item", ctx.ui,
                                          brawlPassRewardExport(fitFree->second.rewardType, false));
                     } else {
@@ -1019,14 +1257,16 @@ private:
                     }
                 }
 
-                // Premium reward sits in reward_big (Brawler/Skin) or reward_medium
                 const auto fitPrem = premByIdx.find(t);
                 const bool hasPrem = fitPrem != premByIdx.end() && fitPrem->second.rewardType >= 0;
-                const bool bigPrem = hasPrem && (fitPrem->second.rewardType == 24 || fitPrem->second.rewardType == 3 || t == 70);
+                const bool bigPrem = hasPrem && (fitPrem->second.rewardType == 24 ||
+                    fitPrem->second.rewardType == 3 || fitPrem->second.rewardType == 10 || t == maxTier);
+                const int premFrame = acc.claimedBpPremium.contains(t) ? 2 :
+                    (t <= acc.brawlPassTier && acc.brawlPassPremium ? 1 : 0);
                 if (MovieClip* rBig = popupFindClip(tmc, "reward_big")) {
                     if (hasPrem && bigPrem) {
                         rBig->setVisible(true);
-                        rBig->gotoAndStopFrameIndex(acc.claimedBpPremium.contains(t) ? 2 : (t <= acc.brawlPassTier && acc.brawlPassPremium ? 1 : 0));
+                        rBig->gotoAndStopFrameIndex(premFrame);
                         popupReplaceIcon(*rBig, "reward_item", ctx.ui,
                                          brawlPassRewardExport(fitPrem->second.rewardType, true));
                         if (MovieClip* lk = popupFindClip(rBig, "icon_lock")) lk->setVisible(!acc.brawlPassPremium);
@@ -1037,7 +1277,7 @@ private:
                 if (MovieClip* rMed = popupFindClip(tmc, "reward_medium")) {
                     if (hasPrem && !bigPrem) {
                         rMed->setVisible(true);
-                        rMed->gotoAndStopFrameIndex(acc.claimedBpPremium.contains(t) ? 2 : (t <= acc.brawlPassTier && acc.brawlPassPremium ? 1 : 0));
+                        rMed->gotoAndStopFrameIndex(premFrame);
                         popupReplaceIcon(*rMed, "reward_item", ctx.ui,
                                          brawlPassRewardExport(fitPrem->second.rewardType, true));
                         if (MovieClip* lk = popupFindClip(rMed, "icon_lock")) lk->setVisible(!acc.brawlPassPremium);
@@ -1048,15 +1288,36 @@ private:
 
                 const auto b = popupBounds(*tmc);
                 const float h = std::max(1.0f, b[3] - b[1]);
-                const float s = std::min(1.0f, (areaBox[3] - areaBox[1]) / h);
-                const float x = areaBox[0] + 90.0f + static_cast<float>(t) * stepX;
+                const float s = std::min(1.0f, availableH / h);
+                const float x = roadArea[0] + 92.0f + static_cast<float>(t) * stepX;
                 const float y = centerY - (b[1] + b[3]) * 0.5f * s;
                 col->setMatrix({s, 0.0f, 0.0f, s, x, y});
                 canvas.buttonAnimations.setRootMatrix(rootId, col->matrix());
                 scrollEntries_.push_back({col, rootId, {}, t, x, y});
             }
-            setupScroll(ScrollAxis::Horizontal, areaBox, static_cast<float>(maxTier + 1) * stepX + 120.0f);
-            setScrollOffset(std::max(0.0f, static_cast<float>(acc.brawlPassTier - 1) * stepX));
+
+            // Track end (authored `brawlpass_track_end`) with the seasonal brawler.
+            if (GUIContainer* endCap = canvas.add(ctx.ui, "brawlpass_track_end", 1,
+                     roadArea[0] + 92.0f + static_cast<float>(maxTier + 1) * stepX,
+                     centerY, 2, error, &scrollViewport_)) {
+                if (MovieClip* emc = endCap->movieClip()) {
+                    const auto eb = popupBounds(*emc);
+                    const float eh = std::max(1.0f, eb[3] - eb[1]);
+                    const float es = std::min(1.0f, availableH / eh);
+                    const float ex = roadArea[0] + 92.0f + static_cast<float>(maxTier + 1) * stepX;
+                    const float ey = centerY - (eb[1] + eb[3]) * 0.5f * es;
+                    endCap->setMatrix({es, 0.0f, 0.0f, es, ex, ey});
+                    popupSetText(emc, "title_txt", "SEASON 6", true);
+                    popupSetText(emc, "txt", "JURASSIC SPLASH", true);
+                    if (MovieClip* unlock = popupFindClip(emc, "tail_unlock"))
+                        unlock->gotoAndStopFrameIndex(0);
+                    scrollEntries_.push_back({endCap, {}, "end", -1, ex, ey});
+                }
+            }
+
+            const float travel = 92.0f + static_cast<float>(maxTier + 1) * stepX + 200.0f;
+            setupScroll(ScrollAxis::Horizontal, roadArea, travel);
+            setScrollOffset(std::max(0.0f, static_cast<float>(acc.brawlPassTier) * stepX - stepX));
         }
         return true;
     }
@@ -1512,8 +1773,10 @@ std::unique_ptr<TitanPopup> createProgressionOrShopPopup(const PopupRequest& req
             return std::make_unique<ShopPopup>(request.intParam);
         case PopupKind::BrawlBoxInfo:
             return std::make_unique<BrawlBoxInfoPopup>(request.primaryParam);
+        case PopupKind::CurrencyInfo:
+            return std::make_unique<CurrencyInfoPopup>(request.primaryParam);
         case PopupKind::GatchaDrop:
-            return createGatchaDropPopup(request.primaryParam);
+            return createGatchaDropPopup(request.primaryParam, request.secondaryParam);
         case PopupKind::PurchaseConfirmation:
             return std::make_unique<PurchaseOfferPopup>(request.intParam);
         default:

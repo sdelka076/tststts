@@ -16,6 +16,19 @@ inline constexpr int kLogicUnitsPerSubtile = 100;
 inline constexpr int kLogicUnitsPerTile =
     kLogicSubtilesPerTile * kLogicUnitsPerSubtile;
 
+// A brawler VO line resolved from skin_confs/characters `*SoundVO` -> sounds.csv.
+struct VoiceSound {
+    std::string name;
+    std::string file;
+    int minVolume = 100;
+    int maxVolume = 100;
+    int minPitch = 100;
+    int maxPitch = 100;
+    int startDelayMinMs = 0;
+    int startDelayMaxMs = 0;
+    bool valid() const { return !file.empty(); }
+};
+
 struct CharacterAssets {
     std::string characterName;
     std::string skinName;
@@ -42,6 +55,14 @@ struct CharacterAssets {
     std::string primaryAttackAnimation;
     std::string primaryRecoilAnimation;
     std::string reloadAnimation;
+    // super (SecondarySkillAnim) and the state clips the client uses for the
+    // brawler voice lines: PushbackAnim = hit, Sad = death, Happy = celebration.
+    std::string secondaryAttackAnimation;
+    std::string pushbackAnimationName;
+    std::string happyAnimationName;
+    std::string happyLoopAnimationName;
+    std::string sadAnimationName;
+    std::string sadLoopAnimationName;
     std::string reloadEffectName;
     std::string dryFireEffectName;
     std::string outOfAmmoEffectName;
@@ -74,6 +95,15 @@ struct CharacterAssets {
     std::unordered_map<std::string, std::string> animationPriorities;
     std::unordered_map<std::string, float> animationAutoFadeSeconds;
     std::unordered_map<std::string, std::string> originalTextureFiles;
+    // Brawler voice lines: "start", "attack", "ulti", "hurt", "death", "kill",
+    // "lead". Titan plays them from the character/skin config, not from the
+    // weapon effect, which is why they were missing before.
+    std::unordered_map<std::string, VoiceSound> voiceSounds;
+    // Face exports from csv_client/faces.csv (IdleFace/WalkFace/HappyFace/...),
+    // resolved to `characters.sc` export names for the brawler eyes.
+    std::unordered_map<std::string, std::string> faceExports;
+    // Skin texture override so alternate skins (e.g. MAX GT) use their own atlas.
+    std::string skinTextureFile;
     struct Attack {
         std::string skillName;
         std::string projectileName;

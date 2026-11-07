@@ -109,6 +109,7 @@ bool stageRectangleAvailable = false;
 bool sceneReady = false;
 bool layoutTraceLogged = false;
 bool battleLoadingVisible = false;
+bool textEntryShown = false;
 std::chrono::steady_clock::time_point performanceWindowStart;
 std::uint32_t performanceWindowFrames = 0;
 double performanceWindowMilliseconds = 0.0;
@@ -210,22 +211,59 @@ void callActivitySettingsEvent(JNIEnv* env, jobject activity) {
     env->DeleteLocalRef(activityClass);
 }
 
-void callActivityLanguageChangeConfirmation(JNIEnv* env, jobject activity,
-                                           const std::string& languageCode) {
-    if (!env || !activity || languageCode.empty()) return;
+// Titan shows the platform text field for chat, club names and player tags.
+// The popup records the request, this pump hands it to the activity and the
+// typed value comes back through `submitTextEntry`.
+void callActivityTextEntry(JNIEnv* env, jobject activity, const std::string& hint,
+                           int maxLength) {
+    if (!env || !activity) return;
     jclass activityClass = env->GetObjectClass(activity);
     if (!activityClass) return;
-    const jmethodID method = env->GetMethodID(activityClass, "onTitanConfirmLanguageChange",
-        "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V");
+    const jmethodID method = env->GetMethodID(activityClass, "onTitanRequestTextInput",
+        "(Ljava/lang/String;I)V");
+    if (method) {
+        jstring jhint = env->NewStringUTF(hint.c_str());
+        if (jhint) {
+            env->CallVoidMethod(activity, method, jhint, maxLength);
+            env->DeleteLocalRef(jhint);
+        }
+        if (env->ExceptionCheck()) {
+            env->ExceptionDescribe();
+            env->ExceptionClear();
+            __android_log_print(ANDROID_LOG_ERROR, "BrawlClientv36",
+                "Titan text input callback failed");
+        }
+    }
+    env->DeleteLocalRef(activityClass);
+}
+
+// Titan asks for confirmation before switching the language or the region and
+// then restarts the client (the original shows the stock two button dialog).
+// Both flows use the same JNI callback and the same restart path; `kind` tells
+// the activity which preference to persist.
+void callActivityChangeConfirmation(JNIEnv* env, jobject activity,
+                                    const char* kind, const std::string& value) {
+    if (!env || !activity || value.empty()) return;
+    jclass activityClass = env->GetObjectClass(activity);
+    if (!activityClass) return;
+    const jmethodID method = env->GetMethodID(activityClass, "onTitanConfirmSettingChange",
+        "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V");
     if (method) {
         const auto& localization = titan::Localization::instance();
-        jstring code = env->NewStringUTF(languageCode.c_str());
-        jstring title = env->NewStringUTF(localization.text("TID_POPUP_CHANGE_LANGUAGE_TITLE").c_str());
-        jstring message = env->NewStringUTF(localization.text("TID_POPUP_CHANGE_LANGUAGE").c_str());
+        const bool region = std::strcmp(kind, "region") == 0;
+        const std::string titleTid = region ? "TID_POPUP_CHANGE_LOCATION_TITLE"
+                                            : "TID_POPUP_CHANGE_LANGUAGE_TITLE";
+        const std::string messageTid = region ? "TID_POPUP_CHANGE_LOCATION"
+                                              : "TID_POPUP_CHANGE_LANGUAGE";
+        jstring jkind = env->NewStringUTF(kind);
+        jstring code = env->NewStringUTF(value.c_str());
+        jstring title = env->NewStringUTF(localization.text(titleTid).c_str());
+        jstring message = env->NewStringUTF(localization.text(messageTid).c_str());
         jstring confirm = env->NewStringUTF(localization.text("TID_BUTTON_OK").c_str());
         jstring cancel = env->NewStringUTF(localization.text("TID_BUTTON_CANCEL").c_str());
-        if (code && title && message && confirm && cancel)
-            env->CallVoidMethod(activity, method, code, title, message, confirm, cancel);
+        if (jkind && code && title && message && confirm && cancel)
+            env->CallVoidMethod(activity, method, jkind, code, title, message, confirm, cancel);
+        if (jkind) env->DeleteLocalRef(jkind);
         if (code) env->DeleteLocalRef(code);
         if (title) env->DeleteLocalRef(title);
         if (message) env->DeleteLocalRef(message);
@@ -235,7 +273,7 @@ void callActivityLanguageChangeConfirmation(JNIEnv* env, jobject activity,
             env->ExceptionDescribe();
             env->ExceptionClear();
             __android_log_print(ANDROID_LOG_ERROR, "BrawlClientv36",
-                "Titan language confirmation callback failed");
+                "Titan %s confirmation callback failed", kind);
         }
     }
     env->DeleteLocalRef(activityClass);
@@ -742,6 +780,19 @@ Java_com_rayzz_brawlclientv36_MainActivity_prepareTexturePreview(
 }
 
 extern "C" JNIEXPORT void JNICALL
+Java_com_rayzz_brawlclientv36_MainActivity_submitTextInput(JNIEnv* env, jobject,
+                                                           jstring text) {
+    if (!text) {
+        titan::cancelTextEntry();
+        return;
+    }
+    const char* chars = env->GetStringUTFChars(text, nullptr);
+    const std::string value = chars ? chars : "";
+    if (chars) env->ReleaseStringUTFChars(text, chars);
+    titan::submitTextEntry(value);
+}
+
+extern "C" JNIEXPORT void JNICALL
 Java_com_rayzz_brawlclientv36_MainActivity_resizeTexturePreview(JNIEnv*, jobject, jint width, jint height) {
     surfaceWidth = width;
     surfaceHeight = height;
@@ -772,7 +823,20 @@ Java_com_rayzz_brawlclientv36_MainActivity_sendTouchEvent(
         handled = gameStateManager->pointerUp(stageX, stageY, touchId);
         if (!titan::pendingLanguageChangeCode.empty()) {
             const std::string languageCode = std::exchange(titan::pendingLanguageChangeCode, {});
-            callActivityLanguageChangeConfirmation(env, activity, languageCode);
+            callActivityChangeConfirmation(env, activity, "language", languageCode);
+        }
+        if (!titan::pendingRegionChangeCode.empty()) {
+            const std::string regionCode = std::exchange(titan::pendingRegionChangeCode, {});
+            callActivityChangeConfirmation(env, activity, "region", regionCode);
+        }
+        if (titan::pendingTextEntryActive && !textEntryShown) {
+            // Only raise the keyboard once per request; the activity reports
+            // back through `submitTextEntry`.
+            textEntryShown = true;
+            callActivityTextEntry(env, activity, titan::pendingTextEntryHint,
+                                  titan::pendingTextEntryMaxLength);
+        } else if (!titan::pendingTextEntryActive) {
+            textEntryShown = false;
         }
         if (handled) {
             if (gameStateManager->currentState() == titan::GameStateManager::StateId::Home) {

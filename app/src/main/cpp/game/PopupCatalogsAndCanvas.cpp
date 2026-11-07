@@ -308,7 +308,12 @@ bool PopupDataCatalog::ensureLoaded() const {
         }
     }
 
-    // 4. Milestones (Type 6 = Trophy Road, Type 9/10 Season 6 = Brawl Pass)
+    // 4. Milestones. Titan keys the tracks by `Type`:
+    //    6  = Trophy Road ladder (trophies -> reward, `Season` stays empty)
+    //    10 = Brawl Pass free track (one row per tier, `Season` = season id)
+    //    9  = Brawl Pass premium track (same tier grid as Type 10)
+    //    The secondary reward column carries the second item Titan shows on a
+    //    Trophy Road step (brawler unlock at 5 trophies, power points, ...).
     {
         AssetTable tbl;
         if (tbl.load("csv_logic/milestones.csv", error)) {
@@ -326,13 +331,33 @@ bool PopupDataCatalog::ensureLoaded() const {
                 m.progressStart = parseCsvInt(tbl.value(r, "ProgressStart"), 0);
                 m.progress = parseCsvInt(tbl.value(r, "Progress"), 0);
                 m.season = parseCsvInt(tbl.value(r, "Season"), -1);
+                m.league = parseCsvInt(tbl.value(r, "League"), 0);
+                m.tier = parseCsvInt(tbl.value(r, "Tier"), 0);
                 m.rewardType = parseCsvInt(tbl.value(r, "PrimaryLvlUpRewardType"), -1);
                 m.rewardCount = parseCsvInt(tbl.value(r, "PrimaryLvlUpRewardCount"), 0);
                 m.rewardData = tbl.value(r, "PrimaryLvlUpRewardData");
+                m.rewardExtra = tbl.value(r, "PrimaryLvlUpRewardExtraData");
+                m.secondaryType = parseCsvInt(tbl.value(r, "SecondaryLvlUpRewardType"), -1);
+                m.secondaryCount = parseCsvInt(tbl.value(r, "SecondaryLvlUpRewardCount"), 0);
+                m.secondaryData = tbl.value(r, "SecondaryLvlUpRewardData");
                 if (type == 6) trophyRoad_.push_back(std::move(m));
                 else if (type == 10 && m.season == maxSeason) bpFree_.push_back(std::move(m));
                 else if (type == 9 && m.season == maxSeason) bpPremium_.push_back(std::move(m));
             }
+            const auto byLadder = [](const MilestoneEntry& a, const MilestoneEntry& b) {
+                if (a.progressStart != b.progressStart) return a.progressStart < b.progressStart;
+                return a.index < b.index;
+            };
+            std::sort(trophyRoad_.begin(), trophyRoad_.end(), byLadder);
+            std::sort(bpFree_.begin(), bpFree_.end(),
+                [](const MilestoneEntry& a, const MilestoneEntry& b) { return a.index < b.index; });
+            std::sort(bpPremium_.begin(), bpPremium_.end(),
+                [](const MilestoneEntry& a, const MilestoneEntry& b) { return a.index < b.index; });
+            // Type 10/9 store the tier in `ProgressStart` for some builds and the
+            // tier index in `Index`; make sure `index` always carries the tier.
+            __android_log_print(ANDROID_LOG_INFO, "BrawlClientv36",
+                "Milestones loaded: trophyRoad=%zu bpFree=%zu bpPremium=%zu maxSeason=%d",
+                trophyRoad_.size(), bpFree_.size(), bpPremium_.size(), maxSeason);
         }
     }
 
@@ -1103,6 +1128,11 @@ bool PopupManager::hasFullScreenPopup() const {
 
 void PopupManager::update(float seconds) {
     if (!stack_.empty() && stack_.back()) stack_.back()->update(seconds);
+}
+
+void PopupManager::refresh(const PopupContext& ctx) {
+    if (stack_.empty() || !stack_.back()) return;
+    stack_.back()->refresh(*this, ctx);
 }
 
 bool PopupManager::pointerDown(const PopupContext& ctx, float x, float y, int id) {

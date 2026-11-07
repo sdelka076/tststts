@@ -33,6 +33,23 @@ class SupercellSWF;
 namespace titan {
 
 extern std::string pendingLanguageChangeCode;
+// Region selection runs through the same confirm-and-restart flow as the
+// language picker: the JNI layer shows the stock two button dialog and restarts
+// the process so the new region is picked up by every screen.
+extern std::string pendingRegionChangeCode;
+// Text entry: Titan raises the platform keyboard for chat, club names and
+// tags. The popup layer records the request here, the JNI touch pump forwards
+// it to the activity and the typed text comes back through `submitTextEntry`.
+extern bool pendingTextEntryActive;
+extern std::string pendingTextEntryHint;
+extern int pendingTextEntryMaxLength;
+void requestTextEntry(std::string hint, int maxLength);
+// Returns false when no entry is in flight; on success `text` carries the value.
+bool submitTextEntry(const std::string& text);
+// Text field callbacks are consumed by whichever popup asked for the entry.
+void setTextEntryCallback(std::function<void(const std::string&)> callback);
+// Clears a pending text entry request (cancel).
+void cancelTextEntry();
 class BattleScreen;
 class PopupManager;
 class HeroScreenNavigator;
@@ -245,6 +262,8 @@ private:
     bool openSettings();
     void closeSettings();
     bool openLanguagePicker();
+    bool openRegionPicker();
+    bool openSelector(bool regionMode);
     void closeLanguagePicker();
     bool populateLanguageList();
     void updateLanguageScroll(float offset);
@@ -283,6 +302,7 @@ private:
     bool hamburgerOpen_ = false;
     bool settingsOpen_ = false;
     bool languagePickerOpen_ = false;
+    bool regionMode_ = false;
     float centerX_ = 0.0f;
     float centerY_ = 0.0f;
     float languageNaviHeight_ = 0.0f;
@@ -532,6 +552,11 @@ private:
     InitState initState_;
     std::unique_ptr<HomeMode> homeMode_;
     std::unique_ptr<BattleScreen> battleScreen_;
+    // Brawler voice lines are event driven: GameStateManager owns the battle
+    // loop, so it watches the active model animation and fires the matching
+    // `*SoundVO` line once per transition, like Titan's avatar state machine.
+    void updateBattleVoice(BattleScreen& battle, float deltaSeconds);
+    std::string battleVoiceAnimation_;
     std::unique_ptr<battle::LobbyCharacterRenderer> lobbyCharacter_;
     std::unique_ptr<HeroScreenNavigator> heroScreens_;
     std::unique_ptr<EventSelectionScreen> eventScreen_;

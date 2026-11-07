@@ -21,6 +21,8 @@ enum class PopupKind : std::uint8_t {
     TrophyRoad,
     SeasonRewards,
     LegendaryTrophiesInfo,
+    CurrencyInfo,
+    LeaderboardProfile,
     Shop,
     BrawlBoxInfo,
     GatchaDrop,

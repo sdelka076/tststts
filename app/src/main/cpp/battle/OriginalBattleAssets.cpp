@@ -79,6 +79,7 @@ public:
         titan::AssetTable effects;
         titan::AssetTable sounds;
         titan::AssetTable healthBars;
+        titan::AssetTable faces;
         if (!characters.load("csv_logic/characters.csv", error) ||
             !skins.load("csv_logic/skins.csv", error) ||
             !skinConfs.load("csv_logic/skin_confs.csv", error) ||
@@ -91,6 +92,7 @@ public:
             !effects.load("csv_client/effects.csv", error) ||
             !sounds.load("csv_client/sounds.csv", error) ||
             !healthBars.load("csv_client/health_bars.csv", error) ||
+            !faces.load("csv_client/faces.csv", error) ||
             !maps.load("csv_logic/maps.csv", error)) return false;
 
         const auto* characterRow = characters.row("Name", characterName);
@@ -154,6 +156,12 @@ public:
         resolvedCharacter.primaryAttackAnimation = skinConfs.value(*confRow, "PrimarySkillAnim");
         resolvedCharacter.primaryRecoilAnimation = skinConfs.value(*confRow, "PrimarySkillRecoilAnim");
         resolvedCharacter.reloadAnimation = skinConfs.value(*confRow, "ReloadingAnim");
+        resolvedCharacter.secondaryAttackAnimation = skinConfs.value(*confRow, "SecondarySkillAnim");
+        resolvedCharacter.pushbackAnimationName = skinConfs.value(*confRow, "PushbackAnim");
+        resolvedCharacter.happyAnimationName = skinConfs.value(*confRow, "HappyAnim");
+        resolvedCharacter.happyLoopAnimationName = skinConfs.value(*confRow, "HappyLoopAnim");
+        resolvedCharacter.sadAnimationName = skinConfs.value(*confRow, "SadAnim");
+        resolvedCharacter.sadLoopAnimationName = skinConfs.value(*confRow, "SadLoopAnim");
         resolvedCharacter.reloadEffectName = characters.value(*characterRow, "ReloadEffect");
         resolvedCharacter.dryFireEffectName = characters.value(*characterRow, "DryFireEffect");
         resolvedCharacter.outOfAmmoEffectName = characters.value(*characterRow, "OutOfAmmoEffect");
@@ -356,6 +364,8 @@ public:
         }
         for (const auto* fields : {"IdleAnim", "WalkAnim", "PrimarySkillAnim",
                                    "SecondarySkillAnim", "PrimarySkillRecoilAnim",
+                                   "PushbackAnim", "HappyAnim", "HappyLoopAnim",
+                                   "SadAnim", "SadLoopAnim",
                                    "SecondarySkillRecoilAnim", "ReloadingAnim",
                                    "PushbackAnim", "HappyAnim", "HappyLoopAnim",
                                    "SadAnim", "SadLoopAnim", "LobbyAnim", "LobbyLoopAnim",
@@ -400,6 +410,60 @@ public:
             resolvedCharacter.animationAutoFadeSeconds.emplace(animationName,
                 parseInteger(animations.value(*animationRow, "AutoFadeMs")) * .001f);
         }
+        // ---- Brawler voice lines -------------------------------------------
+        // skin_confs carries per-skin VO ids; characters.csv has the base ones.
+        // Effect sounds only cover the weapon, so without this the brawlers were
+        // silent when they fired, got hurt or died.
+        const auto loadVoice = [&](const char* field) {
+            std::string soundName = skinConfs.value(*confRow, field);
+            if (soundName.empty()) soundName = characters.value(*characterRow, field);
+            if (soundName.empty()) return;
+            const auto* soundRow = sounds.row("Name", soundName);
+            if (!soundRow) return;
+            std::string slot = field;
+            const auto voPos = slot.find("SoundVO");
+            if (voPos != std::string::npos) slot.resize(voPos);
+            std::transform(slot.begin(), slot.end(), slot.begin(),
+                [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+            VoiceSound voice;
+            voice.name = soundName;
+            voice.file = sounds.value(*soundRow, "FileNames");
+            voice.minVolume = parseInteger(sounds.value(*soundRow, "MinVolume"), 100);
+            voice.maxVolume = parseInteger(sounds.value(*soundRow, "MaxVolume"), 100);
+            voice.minPitch = parseInteger(sounds.value(*soundRow, "MinPitch"), 100);
+            voice.maxPitch = parseInteger(sounds.value(*soundRow, "MaxPitch"), 100);
+            voice.startDelayMinMs = parseInteger(sounds.value(*soundRow, "StartDelayMinMs"));
+            voice.startDelayMaxMs = parseInteger(sounds.value(*soundRow, "StartDelayMaxMs"));
+            if (voice.valid()) resolvedCharacter.voiceSounds[slot] = std::move(voice);
+        };
+        for (const auto* field : {"StartSoundVO", "AttackSoundVO", "UseUltiSoundVO",
+                                  "TakeDamageSoundVO", "DeathSoundVO",
+                                  "KillCelebrationSoundVO", "InLeadCelebrationSoundVO",
+                                  "UnlockVO"}) {
+            loadVoice(field);
+        }
+
+        // ---- Faces (brawler eyes) ------------------------------------------
+        for (const auto* field : {"IdleFace", "WalkFace", "HappyFace", "HappyLoopFace",
+                                  "SadFace", "SadLoopFace", "LobbyFace", "LobbyLoopFace",
+                                  "HeroScreenIdleFace", "HeroScreenFace", "HeroScreenLoopFace",
+                                  "SignatureFace", "ProfileFace", "IntroFace"}) {
+            const std::string faceName = skinConfs.value(*confRow, field);
+            if (faceName.empty()) continue;
+            const auto* faceRow = faces.row("Name", faceName);
+            if (!faceRow) continue;
+            const std::string exportName = faces.value(*faceRow, "ExportName");
+            if (exportName.empty()) continue;
+            std::string slot = field;
+            if (slot.size() > 4) slot.resize(slot.size() - 4); // strip "Face"
+            resolvedCharacter.faceExports[slot] = exportName;
+        }
+
+        // ---- Skin texture ---------------------------------------------------
+        // Alternate skins (MAX GT, Rockstar Colt, ...) ship their own atlas; the
+        // renderer otherwise keeps the default skin texture.
+        resolvedCharacter.skinTextureFile = skins.value(*skinRow, "BlueTexture");
+
         for (const auto* field : {"BlueTexture", "RedTexture", "BlueSpecular", "RedSpecular"}) {
             const std::string texture = skins.value(*skinRow, field);
             if (!texture.empty()) resolvedCharacter.originalTextureFiles.emplace(field, texture);

@@ -53,6 +53,14 @@ std::string canonicalTexturePath(std::string path) {
     return path;
 }
 
+// Alternate skins (MAX GT, Rockstar Colt, ...) carry their own atlas. A miss
+// must fall back to the default skin instead of failing the whole brawler, so
+// the existence of the atlas is probed before it is handed to the loader.
+bool assetExists(const std::string& path) {
+    scFile file(path.c_str(), 0);
+    return file.isOpen() && file.size() > 0;
+}
+
 bool readAsset(const std::string& path, std::vector<std::uint8_t>& bytes,
                std::string& error) {
     scFile file(path.c_str(), 0);
@@ -385,8 +393,28 @@ bool SCWSkinnedModelRenderer::buildParts(const SCWFileDecoder& model,
         }
     }
 
-    const std::string skinPath = skinTexturePath.empty()
+    std::string skinPath = skinTexturePath.empty()
         ? std::string() : canonicalTexturePath(skinTexturePath);
+    if (!skinPath.empty() && !assetExists(skinPath)) {
+        // Fall back to the base atlas of the skin file (`colt_tex.ktx` derives
+        // `colt_gt_tex.ktx` for the GT skin, which some builds do not ship).
+        std::string fallback = skinPath;
+        const std::size_t slash = fallback.find_last_of('/');
+        const std::size_t underscore = fallback.find_last_of('_');
+        const std::size_t extension = fallback.find_last_of('.');
+        if (underscore != std::string::npos && extension != std::string::npos &&
+            underscore > (slash == std::string::npos ? 0 : slash) &&
+            underscore < extension) {
+            const std::string base = fallback.substr(0, underscore) +
+                fallback.substr(extension);
+            if (assetExists(base)) fallback = base;
+        }
+        __android_log_print(ANDROID_LOG_WARN, "BrawlClientv36",
+            "Skin atlas missing path=%s using=%s", skinPath.c_str(),
+            fallback == skinPath ? "default material" : fallback.c_str());
+        if (fallback != skinPath && assetExists(fallback)) skinPath = fallback;
+        else skinPath.clear();
+    }
     std::size_t totalSkinnedVertices = 0;
     std::size_t totalWeights = 0;
     for (std::size_t geometryIndex = 0; geometryIndex < model.geometries().size();

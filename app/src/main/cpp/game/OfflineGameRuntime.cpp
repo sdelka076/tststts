@@ -24,6 +24,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <functional>
 #include <limits>
 #include <optional>
 #include <utility>
@@ -31,6 +32,37 @@
 namespace titan {
 
 std::string pendingLanguageChangeCode;
+std::string pendingRegionChangeCode;
+
+bool pendingTextEntryActive = false;
+std::string pendingTextEntryHint;
+int pendingTextEntryMaxLength = 32;
+std::function<void(const std::string&)> pendingTextEntryCallback;
+
+void requestTextEntry(std::string hint, int maxLength) {
+    pendingTextEntryHint = std::move(hint);
+    pendingTextEntryMaxLength = std::max(1, maxLength);
+    pendingTextEntryActive = true;
+}
+
+void cancelTextEntry() {
+    pendingTextEntryActive = false;
+    pendingTextEntryHint.clear();
+    pendingTextEntryCallback = nullptr;
+}
+
+bool submitTextEntry(const std::string& text) {
+    if (!pendingTextEntryActive) return false;
+    pendingTextEntryActive = false;
+    auto callback = std::move(pendingTextEntryCallback);
+    pendingTextEntryCallback = nullptr;
+    if (callback) callback(text);
+    return true;
+}
+
+void setTextEntryCallback(std::function<void(const std::string&)> callback) {
+    pendingTextEntryCallback = std::move(callback);
+}
 
 namespace {
 
@@ -1240,17 +1272,18 @@ bool HomePage::routePopupButton(std::string_view path) {
     if (ends("/button_trophy_road")) { requestPopup(PopupKind::TrophyRoad); return true; }
 
     // --- Currency cluster ----------------------------------------------------
-    // Tapping Coins / Gems opens the resource offer of the shop; buying it lands
-    // on the GatchaDrop screen with the coin / gem drop animation (see
-    // PopupKind::GatchaDrop in the shop).
+    // Titan: the HUD resource chips are read-outs, not shop shortcuts. Tapping
+    // Coins / Gems shows the same informational popup as Star Points (the
+    // authored `popup_item` page); only the explicit SHOP navigation opens the
+    // store.
     if (ends("/header_gem_resource/button_gems") || ends("/button_gems") ||
         ends("/header_gem_resource")) {
-        popupSink_(PopupRequest(PopupKind::Shop, {}, {}, 3));
+        popupSink_(PopupRequest(PopupKind::CurrencyInfo, "gems"));
         return true;
     }
     if (ends("/header_craft_resource/button_coins") || ends("/button_coins") ||
         ends("/header_craft_resource")) {
-        popupSink_(PopupRequest(PopupKind::Shop, {}, {}, 3));
+        popupSink_(PopupRequest(PopupKind::CurrencyInfo, "coins"));
         return true;
     }
     if (ends("/header_legendary_trophy_resource/button_legendary_trophies")) {
@@ -1447,7 +1480,7 @@ bool HomePage::overlayContainsPoint(const GUIContainer& container, float stageX,
     }
     if (container.exportName() == "language_popup") {
         for (const auto& item : languageItems_) {
-            if (item.code == Localization::instance().languageCode()) continue;
+            if (!regionMode_ && item.code == Localization::instance().languageCode()) continue;
             if (stageX >= item.bounds[0] && stageX <= item.bounds[2] &&
                 stageY >= item.bounds[1] && stageY <= item.bounds[3]) {
                 if (hitPath) *hitPath = item.hitPath;
@@ -1603,9 +1636,17 @@ void HomePage::closeSettings() {
     __android_log_print(ANDROID_LOG_INFO, "BrawlClientv36", "SettingsScreen closed");
 }
 
-bool HomePage::openLanguagePicker() {
+bool HomePage::openLanguagePicker() { return openSelector(false); }
+
+bool HomePage::openRegionPicker() { return openSelector(true); }
+
+// Titan renders the language AND the region screens with the same authored
+// `language_popup`: a title, a grid of `language_item` rows and the two action
+// buttons. Only the item source differs, so both entry points share this code.
+bool HomePage::openSelector(bool regionMode) {
     if (!settingsOpen_ || !uiResources_) return false;
     if (languagePickerOpen_) return true;
+    regionMode_ = regionMode;
     auto container = std::make_unique<GUIContainer>();
     std::string error;
     if (!container->load(*uiResources_, 1, "language_popup", error)) {
@@ -1617,6 +1658,11 @@ bool HomePage::openLanguagePicker() {
     if (MovieClip* root = container->movieClip()) {
         root->playAll();
         root->applyLocalization();
+        if (regionMode_) {
+            popupSetText(root, "title_txt", popupLoc("TID_SETTINGS_COUNTRY", "SELECT REGION"), true);
+            popupSetText(root, "title2_txt",
+                         popupLoc("TID_COUNTRY_SELECT_DESC", "Region is used for leaderboards."));
+        }
         languageButtonAnimations_.clear();
         if (!languageButtonAnimations_.attach(*uiResources_, *root, "language_popup",
                                                container->matrix(), error)) {
@@ -1642,8 +1688,8 @@ bool HomePage::openLanguagePicker() {
     const bool animationsPlaying = languageRoot && pageBackground_ &&
         pageBackground_->isPlayingRecursive();
     __android_log_print(ANDROID_LOG_INFO, "BrawlClientv36",
-        "SettingsLanguageScreen opened export=language_popup themeBackground=animated verified=%d",
-        animationsPlaying);
+        "SettingsSelectorScreen opened export=language_popup mode=%s themeBackground=animated verified=%d",
+        regionMode_ ? "region" : "language", animationsPlaying);
     return true;
 }
 
@@ -1714,7 +1760,22 @@ bool HomePage::populateLanguageList() {
         languageContent_.reset();
         return false;
     }
-    const auto& languages = Localization::instance().availableLanguages();
+    // Region mode lists the Titan `regions.csv` countries, language mode lists
+    // the shipped localization packs; both use the same `language_item` rows.
+    struct SelectorEntry {
+        std::string code;
+        std::string label;
+    };
+    std::vector<SelectorEntry> languages;
+    if (regionMode_) {
+        PopupDataCatalog::instance().ensureLoaded();
+        for (const auto& country : PopupDataCatalog::instance().countries())
+            languages.push_back({country.code, country.displayName});
+    } else {
+        for (const auto& locale : Localization::instance().availableLanguages())
+            languages.push_back({locale.code, locale.localizedName});
+    }
+    if (languages.empty()) return false;
     const std::size_t rowCount = (languages.size() + 2) / 3;
     const float contentBottom = languageNaviHeight_ + itemHeight * static_cast<float>(rowCount);
     languageMaximumScroll_ = std::max(0.0f, contentBottom - languageViewportBottom_);
@@ -1744,8 +1805,10 @@ bool HomePage::populateLanguageList() {
         auto item = MovieClip::createMovieClip(*itemOriginal, *uiResources_);
         if (!item) return false;
         item->stopAllTimelines();
-        if (TextField* text = item->getTextFieldByName("Text")) text->setText(locale.localizedName);
-        const bool selected = locale.code == Localization::instance().languageCode();
+        if (TextField* text = item->getTextFieldByName("Text")) text->setText(locale.label);
+        const bool selected = regionMode_
+            ? locale.code == PopupAccountState::instance().countryCode
+            : locale.code == Localization::instance().languageCode();
         setSelectedFrame(*item, selected);
         item->stopAllTimelines();
         if (!languageButtonAnimations_.attach(*uiResources_, *item,
@@ -2126,12 +2189,18 @@ bool HomePage::pointerUp(float stageX, float stageY, std::int32_t touchId) {
                             return pressed == item.hitPath ||
                                 std::string_view(pressed).starts_with(item.hitPath + "/");
                         });
-                    if (selected != languageItems_.end() &&
-                        selected->code != Localization::instance().languageCode()) {
-                        pendingLanguageChangeCode = selected->code;
-                        __android_log_print(ANDROID_LOG_INFO, "BrawlClientv36",
-                            "SettingsLanguageScreen requesting original language confirmation locale=%s",
-                            selected->code.c_str());
+                    if (selected != languageItems_.end()) {
+                        if (regionMode_) {
+                            pendingRegionChangeCode = selected->code;
+                            __android_log_print(ANDROID_LOG_INFO, "BrawlClientv36",
+                                "SettingsRegionScreen selection=%s waiting for confirmation",
+                                selected->code.c_str());
+                        } else if (selected->code != Localization::instance().languageCode()) {
+                            pendingLanguageChangeCode = selected->code;
+                            __android_log_print(ANDROID_LOG_INFO, "BrawlClientv36",
+                                "SettingsLanguageScreen requesting original language confirmation locale=%s",
+                                selected->code.c_str());
+                        }
                     }
                 }
             } else if (pressed.starts_with("language_item_") && !releaseHit.empty() && releaseHit != pressed) {
@@ -2182,6 +2251,8 @@ bool HomePage::pointerUp(float stageX, float stageY, std::int32_t touchId) {
                         clientPreferences().blockFriendRequests);
                 } else if (action == "button_language") {
                     openLanguagePicker();
+                } else if (action == "button_country") {
+                    openRegionPicker();
                 } else if (routePopupButton(pressed)) {
                     // Routed to the popup layer (settings rows, credits, terms...).
                 } else {
@@ -2766,6 +2837,39 @@ bool GameStateManager::startOffline() {
     return true;
 }
 
+// Titan plays brawler voice lines from the avatar state machine: one line when
+// the battle starts, one on the super, one on taking damage, one on death and a
+// celebration after a kill. The offline battle has no avatar object, so the same
+// events are derived from what the battle loop already knows: the active model
+// animation changes (attack / reload / hit / death clips come from skin_confs)
+// and the current hitpoints of the debug HUD.
+void GameStateManager::updateBattleVoice(BattleScreen& battle, float deltaSeconds) {
+    static_cast<void>(deltaSeconds);
+    if (!battleAssets_) return;
+    const auto& character = battleAssets_->character();
+    const std::string animation = battle.activeModelAnimation();
+    if (animation == battleVoiceAnimation_) return;
+    battleVoiceAnimation_ = animation;
+    if (animation.empty()) return;
+    // skin_confs gives every brawler one `*SoundVO` per event plus the animation
+    // that plays when the event happens. Titan triggers the line from the
+    // animation, so the same mapping is used here instead of guessing from names.
+    // `start` and `attack` are queued by BattleAttackSystem itself.
+    if (!character.sadAnimationName.empty() && animation == character.sadAnimationName)
+        battle.triggerVoice("death", 0.0f);
+    else if (!character.pushbackAnimationName.empty() &&
+             animation == character.pushbackAnimationName)
+        battle.triggerVoice("takedamage", 1.2f);
+    else if (!character.secondaryAttackAnimation.empty() &&
+             animation == character.secondaryAttackAnimation)
+        battle.triggerVoice("useulti", 0.8f);
+    else if ((!character.happyAnimationName.empty() &&
+              animation == character.happyAnimationName) ||
+             (!character.happyLoopAnimationName.empty() &&
+              animation == character.happyLoopAnimationName))
+        battle.triggerVoice("killcelebration", 2.0f);
+}
+
 GameStateManager::GameStateManager() = default;
 GameStateManager::~GameStateManager() = default;
 
@@ -2879,6 +2983,7 @@ void GameStateManager::update(float deltaSeconds, bool splashPlaying,
     }
     if (currentState_ == StateId::Battle && battleScreen_) {
         battleScreen_->update(deltaSeconds);
+        updateBattleVoice(*battleScreen_, deltaSeconds);
         if (battleScreen_->consumeHomeRequest()) {
             pendingState_ = StateId::Home;
             hasPendingState_ = true;
