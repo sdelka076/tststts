@@ -144,20 +144,50 @@ public:
             if (canvas.hit(club_, "request_join_button", x, y) || canvas.hit(club_, "join_button", x, y)) {
                 return manager.pushGenericDialog(ctx, "JOIN CLUB", "Request sent to " + acc.ownClub.name + "!");
             }
-            if (canvas.hit(club_, "chat_button", x, y)) {
-                return manager.open({PopupKind::Chat, {}, {}, 0}, ctx);
-            }
         }
 
         if (friendsTab_ && friends_) {
             if (canvas.hit(friends_, "button_new_friend_id", x, y) ||
-                canvas.hit(friends_, "txt_add_friend_button", x, y)) {
-                return manager.pushGenericDialog(ctx, "ADD FRIEND",
-                    "Search by player tag: " + acc.playerTag + "\nPaste a tag such as #2PP9RVL0 to invite a friend.");
+                canvas.hit(friends_, "txt_add_friend_button", x, y) ||
+                canvas.hit(friends_, "txt_input_field_playerid_default", x, y)) {
+                return promptForText(manager, ctx,
+                    popupLoc("TID_FRIEND_ADD_BUTTON", "ENTER PLAYER TAG"), 12,
+                    [](const std::string& value) {
+                        auto& account = PopupAccountState::instance();
+                        std::string tag = value;
+                        if (tag.empty() || tag.front() != '#') tag.insert(tag.begin(), '#');
+                        std::transform(tag.begin() + 1, tag.end(), tag.begin() + 1,
+                            [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
+                        const auto sameTag = [&tag](const FriendEntryData& friend_) {
+                            return friend_.tag == tag;
+                        };
+                        if (std::any_of(account.friends.begin(), account.friends.end(), sameTag) ||
+                            std::any_of(account.friendRequests.begin(), account.friendRequests.end(), sameTag))
+                            return; // already known, nothing to add
+                        FriendEntryData request;
+                        request.name = tag;
+                        request.tag = tag;
+                        request.clubName = "BrawlClient v36";
+                        request.statusText = "Invitation sent";
+                        request.thumbnailExport = "player_icon_00";
+                        request.trophies = 0;
+                        request.online = false;
+                        account.friendRequests.push_back(std::move(request));
+                        ++account.revision;
+                    });
             }
             if (canvas.hit(friends_, "button_invite_friend", x, y)) {
-                return manager.pushGenericDialog(ctx, "INVITE FRIEND",
-                    "Invite link copied! Share it to add friends in BrawlClient v36.");
+                return promptForText(manager, ctx,
+                    popupLoc("TID_ALLIANCE_INVITE_TITLE", "INVITE BY PLAYER TAG"), 12,
+                    [](const std::string& value) {
+                        auto& account = PopupAccountState::instance();
+                        std::string tag = value;
+                        if (tag.empty() || tag.front() != '#') tag.insert(tag.begin(), '#');
+                        account.clubChat.push_back({"System",
+                            "Invitation sent to " + tag + " for " + account.ownClub.name + ".",
+                            "now", false});
+                        ++account.revision;
+                    });
             }
             if (canvas.hit(friends_, "tab1", x, y) && friendsTab_ != 0) { friendsTab_ = 0; std::string e; return rebuild(manager, ctx, e); }
             if (canvas.hit(friends_, "tab2", x, y) && friendsTab_ != 1) { friendsTab_ = 1; std::string e; return rebuild(manager, ctx, e); }
@@ -217,7 +247,10 @@ public:
                 }
             }
             if (entry.payload.starts_with("fri:")) {
-                return manager.pushGenericDialog(ctx, "FRIEND PROFILE", entry.payload.substr(4));
+                PopupRequest request(PopupKind::LeaderboardProfile);
+                request.intParam = entry.index;
+                request.primaryParam = "friend:" + entry.payload.substr(4);
+                return manager.open(request, ctx);
             }
         }
         return false;
@@ -688,11 +721,11 @@ public:
             return manager.pushGenericDialog(ctx, "MAIL SENT", "Your message was posted to the Club chat!");
         }
         if (canvas.hit(panel_, "team_code_input", x, y)) {
-            draft_ = (draft_ == "Season 6 Jurassic Splash — everyone claim your Brawl Pass rewards!")
-                ? "Club League: we push Power League at 20:00 CET. Be online!"
-                : "Season 6 Jurassic Splash — everyone claim your Brawl Pass rewards!";
-            popupSetText(panel_->movieClip(), "team_code_input/teamcode_txt", draft_, true);
-            return true;
+            // The authored field is a real text input in Titan; the draft is the
+            // value shown while the platform keyboard is open.
+            return promptForText(manager, ctx,
+                popupLoc("TID_CLUB_MAIL_TITLE", "CLUB MAIL"), 120,
+                [this](const std::string& value) { draft_ = value; });
         }
         return false;
     }
@@ -1705,6 +1738,8 @@ private:
 class LeaderboardProfilePopup final : public TitanPopup {
 public:
     explicit LeaderboardProfilePopup(int rowIndex) : rowIndex_(rowIndex) {}
+    LeaderboardProfilePopup(int rowIndex, std::string source)
+        : rowIndex_(rowIndex), source_(std::move(source)) {}
 
     bool enter(PopupManager&, const PopupContext& ctx, std::string& error) override {
         canvas = PopupCanvas{};
@@ -1714,10 +1749,41 @@ public:
         if (!canvas.background(ctx.theme, ctx.themeExport, ctx.stage, error)) return false;
 
         const auto& acc = PopupAccountState::instance();
-        const auto& rows = buildRoster(ctx);
-        const bool valid = rowIndex_ >= 0 && rowIndex_ < static_cast<int>(rows.size());
-        const LeaderboardEntryData fallback = valid ? rows[static_cast<std::size_t>(rowIndex_)]
-                                                    : LeaderboardEntryData{};
+        // A friend / club member row carries its own source string because the
+        // profile is also opened from the social lists, not only from a
+        // leaderboard, and those rosters are built differently.
+        LeaderboardEntryData fallback;
+        if (source_.starts_with("friend:")) {
+            const std::string name = source_.substr(7);
+            const auto fill = [&name](const FriendEntryData& friend_, LeaderboardEntryData& out) {
+                if (friend_.name != name) return false;
+                out.name = friend_.name;
+                out.tag = friend_.tag;
+                out.clubName = friend_.clubName;
+                out.thumbnailExport = friend_.thumbnailExport;
+                out.score = friend_.trophies;
+                out.highestTrophies = friend_.trophies;
+                out.wins3v3 = friend_.trophies / 4;
+                out.soloWins = friend_.trophies / 30;
+                out.duoWins = friend_.trophies / 40;
+                out.rankedIndex = std::clamp(friend_.rankIndex, 0, 19);
+                return true;
+            };
+            bool found = false;
+            for (const auto& friend_ : acc.friends) found = fill(friend_, fallback) || found;
+            for (const auto& friend_ : acc.friendRequests) found = fill(friend_, fallback) || found;
+            for (const auto& friend_ : acc.suggestedFriends) found = fill(friend_, fallback) || found;
+            if (!found) {
+                fallback = LeaderboardEntryData{};
+                fallback.name = name;
+                fallback.tag = acc.playerTag;
+                fallback.thumbnailExport = "player_icon_00";
+            }
+        } else {
+            const auto& rows = buildRoster(ctx);
+            if (rowIndex_ >= 0 && rowIndex_ < static_cast<int>(rows.size()))
+                fallback = rows[static_cast<std::size_t>(rowIndex_)];
+        }
         const LeaderboardEntryData& player = fallback;
 
         canvas.screenHeader(ctx.ui, ctx.stage, player.name, error);
@@ -1732,10 +1798,10 @@ public:
         popupHide(stats, {"thumbnail_container/legendary_lvl_txt"});
         popupSetText(stats, "tag_txt", player.tag + "  |  " + acc.countryName);
         popupSetText(root, "skins_button/label_txt",
-                     popupLoc("TID_PROFILE_ADD_FRIEND", "ADD FRIEND"), true);
+                     popupLoc("TID_FRIEND_ADD_BUTTON", "ADD FRIEND"), true);
         popupSetText(root, "profile_stats/name_button/label_txt", player.name, true);
         popupSetText(root, "profile_stats/name_color_button/txt",
-                     popupLoc("TID_PROFILE_VIEW_BRAWLERS", "BRAWLERS"), true);
+                     popupLoc("TID_LEADERBOARD_TAB_HEROES", "BRAWLERS"), true);
         popupHide(root, {"profile_stats/name_color_button/edit_pic_icon"});
 
         if (MovieClip* trophy = popupFindClip(stats, "trophy_container")) {
@@ -1792,20 +1858,20 @@ public:
         if (!panel_) return false;
         if (canvas.hit(panel_, "skins_button", x, y)) {
             return manager.pushGenericDialog(ctx,
-                popupLoc("TID_FRIEND_REQUEST_SENT", "FRIEND REQUEST SENT"),
-                popupLoc("TID_FRIEND_REQUEST_SENT_DESC",
+                popupLoc("TID_FRIEND_ADDED", "FRIEND REQUEST SENT"),
+                popupLoc("TID_FRIENDS_SUGGESTIONS_SEND_REQUEST",
                          "A friend request was sent. Requests are delivered when the network is available."));
         }
         if (canvas.hit(panel_, "profile_stats/name_button", x, y)) {
             return manager.pushGenericDialog(ctx,
-                popupLoc("TID_PROFILE_BRAWLERS", "BRAWLERS"),
-                popupLoc("TID_PROFILE_BRAWLERS_DESC",
+                popupLoc("TID_LEADERBOARD_TAB_HEROES", "BRAWLERS"),
+                popupLoc("TID_LEADERBOARD_HIGHEST_SCORE",
                          "Brawler lists of other players are hidden. Only the owner can open their brawler list."));
         }
         if (canvas.hit(panel_, "profile_stats/clan_container", x, y)) {
             return manager.pushGenericDialog(ctx,
-                popupLoc("TID_LEADERBOARD_CLUBS", "CLUB"),
-                popupLoc("TID_CLUB_VIEW_ONLY",
+                popupLoc("TID_LEADERBOARD_TAB_CLANS", "CLUB"),
+                popupLoc("TID_ALLIANCE_LEADERBOARD",
                          "This club can be viewed from the club leaderboard."));
         }
         return false;
@@ -1853,6 +1919,7 @@ private:
     }
 
     int rowIndex_ = 0;
+    std::string source_;
     GUIContainer* panel_ = nullptr;
 };
 
@@ -3232,7 +3299,10 @@ std::unique_ptr<TitanPopup> createSocialOrModePopup(const PopupRequest& request)
         case PopupKind::HeroStarPowers:
             return std::make_unique<HeroAbilityPopup>(request.primaryParam, true);
         case PopupKind::LeaderboardProfile:
-            return std::make_unique<LeaderboardProfilePopup>(request.intParam);
+            return request.primaryParam.empty()
+                ? std::unique_ptr<TitanPopup>(std::make_unique<LeaderboardProfilePopup>(request.intParam))
+                : std::unique_ptr<TitanPopup>(std::make_unique<LeaderboardProfilePopup>(
+                      request.intParam, request.primaryParam));
         case PopupKind::CountrySelect:
             return std::make_unique<CountrySelectPopup>();
         case PopupKind::Credits:
