@@ -1197,6 +1197,30 @@ bool BattleScreen::render(const Stage& stage, float deltaSeconds,
     const bool moving = std::any_of(pointers_.begin(), pointers_.end(), [](const auto& entry) {
         return entry.second.control == 2;
     });
+    // --- Player super charge indicator (bottom center) ---
+    if (playerSuperCharge_ > 0.0f) {
+        const float indicatorW = 120.0f;
+        const float indicatorH = 10.0f;
+        const float indicatorX = stage.logicalWidth() * 0.5f - indicatorW * 0.5f;
+        const float indicatorY = stage.logicalHeight() - 40.0f;
+        std::vector<Shape::Vertex> bgVerts = {
+            {indicatorX, indicatorY, 0, 0, 0.3f, 0.3f, 0.3f, 1.0f, 0, 0, 0},
+            {indicatorX + indicatorW, indicatorY, 0, 0, 0.3f, 0.3f, 0.3f, 1.0f, 0, 0, 0},
+            {indicatorX + indicatorW, indicatorY + indicatorH, 0, 0, 0.3f, 0.3f, 0.3f, 1.0f, 0, 0, 0},
+            {indicatorX, indicatorY + indicatorH, 0, 0, 0.3f, 0.3f, 0.3f, 1.0f, 0, 0, 0},
+        };
+        submit(7, 0, bgVerts);
+        const float fillW = indicatorW * playerSuperCharge_;
+        if (fillW > 1.0f) {
+            std::vector<Shape::Vertex> fgVerts = {
+                {indicatorX, indicatorY, 0, 0, 0.0f, 0.5f, 1.0f, 1.0f, 0, 0, 0},
+                {indicatorX + fillW, indicatorY, 0, 0, 0.0f, 0.5f, 1.0f, 1.0f, 0, 0, 0},
+                {indicatorX + fillW, indicatorY + indicatorH, 0, 0, 0.0f, 0.5f, 1.0f, 1.0f, 0, 0, 0},
+                {indicatorX, indicatorY + indicatorH, 0, 0, 0.0f, 0.5f, 1.0f, 1.0f, 0, 0, 0},
+            };
+            submit(7, 0, fgVerts);
+        }
+    }
     return hud_.render(deltaSeconds, joystickX_, joystickY_, moving,
                        attackJoystickX_, attackJoystickY_, attackPressed_,
                        submit, font, textDraw, pointSize);
