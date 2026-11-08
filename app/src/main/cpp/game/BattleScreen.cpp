@@ -162,7 +162,6 @@ bool BattleScreen::enter(const battle::OriginalBattleAssets& assets,
     modeUi_.setSelectedVariation(variation);
     ++completedPreparationUnits;
     reportProgress();
-    // Intro skipped: jump straight into the match.
     matchTimer_ = 0.0f;
     animationScenes_.clear();
     for (const std::string& animationName : animationNames) {
@@ -186,7 +185,6 @@ bool BattleScreen::enter(const battle::OriginalBattleAssets& assets,
     for (const auto& [name, decoder] : animationScenes_)
         animationSources.emplace(name, &decoder);
     maxHitpoints_ = character.hitpoints;
-    playerHitpoints_ = maxHitpoints_;
     moveSpeedCellsPerSecond_ = static_cast<float>(character.movementSpeed) /
         static_cast<float>(battle::kLogicUnitsPerTile);
     movementTelemetryElapsedSeconds_ = 0.0f;
@@ -323,7 +321,6 @@ bool BattleScreen::enter(const battle::OriginalBattleAssets& assets,
                     bot.x = static_cast<float>(x) + 0.5f;
                     bot.y = static_cast<float>(row) + 0.5f;
                     bot.animation = character.idleAnimationName;
-                    bot.hitpoints = 3;
                     bots_.push_back(bot);
                     goto next_bot_marker;
                 }
@@ -407,7 +404,6 @@ void BattleScreen::resetMatchState() {
     attackJoystickX_ = attackJoystickY_ = 0.0f;
     attackPressed_ = false;
     attackSystem_.resetMatch();
-    attackSystem_.resetSuper();
     requestHome_ = false;
     buttonClick_ = false;
     logicPositionX_ = spawnX_;
@@ -480,18 +476,12 @@ bool BattleScreen::buildHud(SupercellSWF& ui, const Stage& stage, std::string& e
     moveJoystickTravel_ = moveJoystickRadius_;
     attackJoystickCenterX_ = hud_.attackCenter()[0];
     attackJoystickCenterY_ = hud_.attackCenter()[1];
-    superJoystickCenterX_ = hud_.superCenter()[0];
-    superJoystickCenterY_ = hud_.superCenter()[1];
-    gadgetJoystickCenterX_ = hud_.gadgetCenter()[0];
-    gadgetJoystickCenterY_ = hud_.gadgetCenter()[1];
     const auto bounds = [&](float x, float y) {
         return std::array<float, 4>{x - moveJoystickRadius_, y - moveJoystickRadius_,
                                     x + moveJoystickRadius_, y + moveJoystickRadius_};
     };
     moveJoystickBounds_ = bounds(moveJoystickCenterX_, moveJoystickCenterY_);
     attackJoystickBounds_ = bounds(attackJoystickCenterX_, attackJoystickCenterY_);
-    superJoystickBounds_ = bounds(superJoystickCenterX_, superJoystickCenterY_);
-    gadgetJoystickBounds_ = bounds(gadgetJoystickCenterX_, gadgetJoystickCenterY_);
     return true;
 }
 
@@ -653,9 +643,6 @@ bool BattleScreen::update(float deltaSeconds) {
     cameraFollow_.update(delta, playerX_, playerY_, canvasWidth_, canvasHeight_,
         map_.width * battle::kLogicUnitsPerTile, map_.height() * battle::kLogicUnitsPerTile);
 
-    // Super charge over time.
-    attackSystem_.updateSuper(delta);
-
     // Items: advance lifetime and pick-up (player walks over the item).
     if (!items_.empty()) {
         const float pickRange = 1.2f;
@@ -669,42 +656,6 @@ bool BattleScreen::update(float deltaSeconds) {
             } else {
                 ++it;
             }
-        }
-    }
-
-    // Projectile hits: player shots damage bots, bot/player shots damage the
-    // player. A hit removes the projectile and one hitpoint from the target.
-    constexpr float kHitRangeTiles = 0.8f;
-    if (!bots_.empty()) {
-        auto it = bots_.begin();
-        while (it != bots_.end()) {
-            if (attackSystem_.checkHit(it->x, it->y, kHitRangeTiles)) {
-                if (--it->hitpoints <= 0) {
-                    it = bots_.erase(it);
-                    __android_log_print(ANDROID_LOG_INFO, kTag,
-                        "Titan bot eliminated at (%.2f,%.2f)", it->x, it->y);
-                } else {
-                    __android_log_print(ANDROID_LOG_INFO, kTag,
-                        "Titan bot hit at (%.2f,%.2f) hp=%d", it->x, it->y, it->hitpoints);
-                    ++it;
-                }
-            } else {
-                ++it;
-            }
-        }
-    }
-    if (!bots_.empty() && attackSystem_.checkHit(playerX_, playerY_, kHitRangeTiles)) {
-        if (--playerHitpoints_ <= 0) {
-            playerHitpoints_ = 0;
-            battleEnded_ = true;
-            battleEndResult_ = "defeat";
-            battleEndTrophies_ = 0;
-            __android_log_print(ANDROID_LOG_INFO, kTag,
-                "Titan player eliminated map=%s result=%s", map_.name.c_str(),
-                battleEndResult_.c_str());
-        } else {
-            __android_log_print(ANDROID_LOG_INFO, kTag,
-                "Titan player hit hp=%d", playerHitpoints_);
         }
     }
     return true;
@@ -809,28 +760,6 @@ bool BattleScreen::pointerDown(float stageX, float stageY, std::int32_t touchId)
         attackSystem_.press();
         return true;
     }
-    if (insideBounds(superJoystickBounds_)) {
-        state.originX = superJoystickCenterX_;
-        state.originY = superJoystickCenterY_;
-        state.control = 4;
-        state.inside = true;
-        pointers_[touchId] = state;
-        if (attackSystem_.isSuperReady()) {
-            attackSystem_.useSuper(playerX_, playerY_);
-        }
-        return true;
-    }
-    if (insideBounds(gadgetJoystickBounds_)) {
-        state.originX = gadgetJoystickCenterX_;
-        state.originY = gadgetJoystickCenterY_;
-        state.control = 5;
-        state.inside = true;
-        pointers_[touchId] = state;
-        if (attackSystem_.hasGadgetCharges()) {
-            attackSystem_.useGadget();
-        }
-        return true;
-    }
     const float joystickAreaWidth = assets_
         ? static_cast<float>(assets_->joystickAreaWidth()) : 0.0f;
     const bool inMoveArea = stageX >= 0.0f &&
@@ -875,14 +804,6 @@ bool BattleScreen::pointerMove(float stageX, float stageY, std::int32_t touchId)
         found->second.inside = true;
         return true;
     }
-    if (found->second.control == 4) {
-        found->second.inside = true;
-        return true;
-    }
-    if (found->second.control == 5) {
-        found->second.inside = true;
-        return true;
-    }
     return false;
 }
 
@@ -906,12 +827,6 @@ bool BattleScreen::pointerUp(float stageX, float stageY, std::int32_t touchId) {
         attackPressed_ = false;
         attackJoystickX_ = attackJoystickY_ = 0.0f;
         attackSystem_.release();
-        return true;
-    }
-    if (control == 4) {
-        return true;
-    }
-    if (control == 5) {
         return true;
     }
     return true;
@@ -955,7 +870,6 @@ bool BattleScreen::render(const Stage& stage, float deltaSeconds,
     if (!loaded_ || !submit) return false;
     canvasWidth_ = static_cast<float>(stage.logicalWidth());
     canvasHeight_ = static_cast<float>(stage.logicalHeight());
-    // Intro skipped: jump straight into the match.
     screenWidth_ = stage.right();
     screenHeight_ = stage.bottom();
     stageScale_ = std::max(stage.scale(), 0.0001f);
@@ -971,15 +885,13 @@ bool BattleScreen::render(const Stage& stage, float deltaSeconds,
                 sy*battle::kLogicUnitsPerTile,lx,ly,map_,*assets_,attack.passesEnvironment,attack.piercesEnvironment,0);
             ex=lx/battle::kLogicUnitsPerTile;ey=ly/battle::kLogicUnitsPerTile;return hit;
         });
-    // Render each subsystem independently: a failure in one must not blank the
-    // whole screen (which used to happen right after the intro finished).
-    indicators_.render(stage, playerX_, playerY_, mapWidth, mapHeight, true,
-        deltaSeconds, submit, font, textDraw, pointSize, camera_);
-    indicators_.render(stage, playerX_, playerY_, mapWidth, mapHeight, false,
-        deltaSeconds, submit, font, textDraw, pointSize, camera_);
-    modeUi_.render(stage, deltaSeconds, submit, font, textDraw, pointSize);
-    attackSystem_.render(stage, camera_, deltaSeconds, submit, font,
-                         textDraw, pointSize);
+    if (!indicators_.render(stage, playerX_, playerY_, mapWidth, mapHeight, true,
+            deltaSeconds, submit, font, textDraw, pointSize, camera_) ||
+        !indicators_.render(stage, playerX_, playerY_, mapWidth, mapHeight, false,
+            deltaSeconds, submit, font, textDraw, pointSize, camera_) ||
+        !modeUi_.render(stage, deltaSeconds, submit, font, textDraw, pointSize)) return false;
+    if (!attackSystem_.render(stage, camera_, deltaSeconds, submit, font,
+                              textDraw, pointSize)) return false;
     const bool moving = std::any_of(pointers_.begin(), pointers_.end(), [](const auto& entry) {
         return entry.second.control == 2;
     });
@@ -992,8 +904,6 @@ bool BattleScreen::renderWorld(int width, int height) {
     if (!loaded_) return false;
     const float mapWidth = map_.width * battle::kLogicUnitsPerTile;
     const float mapHeight = map_.height() * battle::kLogicUnitsPerTile;
-    // Prepare shadows once; if shadow setup fails, render the world without
-    // shadows instead of aborting the whole frame (blue screen).
     if (!shadows_.prepared()) {
         std::array<float, 3> minimum{INFINITY, INFINITY, INFINITY};
         std::array<float, 3> maximum{-INFINITY, -INFINITY, -INFINITY};
@@ -1001,32 +911,26 @@ bool BattleScreen::renderWorld(int width, int height) {
         environmentRenderer_.growBounds(minimum, maximum);
         for (auto& layer : backgroundLayers_) layer->renderer.growBounds(minimum, maximum);
         tileMapRenderer_.growBounds(minimum, maximum);
-        const bool shadowsOk = shadows_.prepare(minimum, maximum, width, height);
-        if (shadowsOk) {
-            shadows_.beginStatic();
-            bool success = groundRenderer_.renderShadow(shadows_) && environmentRenderer_.renderShadow(shadows_) &&
-                tileMapRenderer_.renderShadow(shadows_);
-            for (auto& layer : backgroundLayers_) success = layer->renderer.renderShadow(shadows_) && success;
-            shadows_.finish();
-            if (success) {
-                groundRenderer_.setShadows(&shadows_);
-                environmentRenderer_.setShadows(&shadows_);
-                for (auto& layer : backgroundLayers_) layer->renderer.setShadows(&shadows_);
-                tileMapRenderer_.setShadows(&shadows_);
-            }
-        }
+        if (!shadows_.prepare(minimum, maximum, width, height)) return false;
+        shadows_.beginStatic();
+        bool success = groundRenderer_.renderShadow(shadows_) && environmentRenderer_.renderShadow(shadows_) &&
+            tileMapRenderer_.renderShadow(shadows_);
+        for (auto& layer : backgroundLayers_) success = layer->renderer.renderShadow(shadows_) && success;
+        shadows_.finish();
+        if (!success) return false;
+        groundRenderer_.setShadows(&shadows_);
+        environmentRenderer_.setShadows(&shadows_);
+        for (auto& layer : backgroundLayers_) layer->renderer.setShadows(&shadows_);
+        tileMapRenderer_.setShadows(&shadows_);
     }
     shadows_.beginDynamic();
     const bool shadowSuccess = modelRenderer_.renderShadow(shadows_, playerX_, playerY_,
         animationElapsedSeconds_, facingRadians_, activeAnimation_, transitionFromAnimation_,
         transitionFromElapsedSeconds_, animationTransitionWeight());
     shadows_.finish();
-    if (!shadowSuccess) {
-        __android_log_print(ANDROID_LOG_WARN, kTag,
-            "Titan renderWorld shadow pass failed, drawing world without model shadow");
-    }
-    if (!groundRenderer_.render(width, height, mapWidth, mapHeight, playerX_, playerY_)) return false;
-    if (!environmentRenderer_.render(width, height, mapWidth, mapHeight, playerX_, playerY_, false)) return false;
+    if (!shadowSuccess) return false;
+    if (!groundRenderer_.render(width, height, mapWidth, mapHeight, playerX_, playerY_) ||
+        !environmentRenderer_.render(width, height, mapWidth, mapHeight, playerX_, playerY_, false)) return false;
     for (auto& layer : backgroundLayers_)
         if (!layer->renderer.render(width, height, mapWidth, mapHeight, playerX_, playerY_, false)) return false;
     if (!tileMapRenderer_.render(width, height, mapWidth, mapHeight, playerX_, playerY_)) return false;

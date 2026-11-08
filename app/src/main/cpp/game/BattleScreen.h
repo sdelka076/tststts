@@ -157,14 +157,8 @@ private:
     float moveJoystickTravel_ = 0.0f;
     float attackJoystickCenterX_ = 0.0f;
     float attackJoystickCenterY_ = 0.0f;
-    float superJoystickCenterX_ = 0.0f;
-    float superJoystickCenterY_ = 0.0f;
-    float gadgetJoystickCenterX_ = 0.0f;
-    float gadgetJoystickCenterY_ = 0.0f;
     std::array<float, 4> moveJoystickBounds_{};
     std::array<float, 4> attackJoystickBounds_{};
-    std::array<float, 4> superJoystickBounds_{};
-    std::array<float, 4> gadgetJoystickBounds_{};
     float canvasWidth_ = 1024.0f;
     float canvasHeight_ = 576.0f;
     int screenWidth_ = 1024;
@@ -175,7 +169,6 @@ private:
     float movementTelemetryDistanceCells_ = 0.0f;
     float movementTelemetryMagnitudeSeconds_ = 0.0f;
     int maxHitpoints_ = 0;
-    int playerHitpoints_ = 0;
     std::string activeAnimation_;
     std::string playerName_;
     bool attackPressed_ = false;
@@ -188,7 +181,6 @@ private:
     // '2'..'6'. They only play idle/walk animation and do not shoot.
     struct Bot {
         std::string animation;
-        int hitpoints = 3;
         float elapsedSeconds = 0.0f;
         float x = 0.0f;
         float y = 0.0f;

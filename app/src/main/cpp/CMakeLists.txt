@@ -75,7 +75,6 @@ add_library(${PROJECT_NAME} SHARED
         battle/ImpostorRenderer.cpp
         battle/CombatHUD.cpp
         battle/Item.cpp
-        battle/BattleIntro.cpp
         battle/BattleModeUI.cpp
         battle/CharacterIndicators.cpp
         game/BattleScreen.cpp

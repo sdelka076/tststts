@@ -62,28 +62,12 @@ public:
     std::vector<BattleSoundEvent> takeSoundEvents();
     const SupercellSWF* resources(std::uint8_t resourceBank) const;
     std::size_t activeProjectileCount() const;
-    // Read-only access to in-flight projectiles so the battle loop can test
-    // hits against bots and the player.
-    // Returns true if an in-flight projectile is within `radius` of (x, y);
-    // the hitting projectile is marked completed so it disappears.
-    bool checkHit(float x, float y, float radius);
     // Public hook for the battle loop: combat events (damage, death, super, kill
     // streak) live in GameStateManager, not here, so it drives the same voice
     // table through this call. Slots are the `*SoundVO` names lower-cased with
     // the suffix stripped: start, attack, useulti, takedamage, death,
     // killcelebration, inleadcelebration, unlock.
     void triggerVoice(const char* slot, float cooldownSeconds = 0.5f);
-
-    // Super (secondary skill): charges over time, unleashed with useSuper().
-    void updateSuper(float seconds);
-    bool isSuperReady() const;
-    void useSuper(float playerX, float playerY);
-    float superChargePercent() const;
-    void resetSuper();
-    // Gadget: limited-use special ability (2-3 charges per match).
-    bool hasGadgetCharges() const;
-    void useGadget();
-    int gadgetCharges() const;
 
 private:
     struct Projectile {
@@ -166,14 +150,6 @@ private:
     bool failedSoundSent_ = false;
     std::unordered_map<std::string, float> voiceCooldowns_;
     bool attackAnimationFinished_ = false;
-    // Super (secondary skill) charge: 0.0f..1.0f, charges over time and is
-    // consumed by useSuper(). `superCooldownSeconds_` is the recharge time.
-    float superCharge_ = 0.0f;
-    float superCooldownSeconds_ = 8.0f;
-    bool superActive_ = false;
-    float superActiveSeconds_ = 0.0f;
-    // Gadget charges (2-3 per match, typical for v36 brawlers).
-    int gadgetCharges_ = 2;
 };
 
 }
