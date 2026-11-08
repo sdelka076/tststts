@@ -996,6 +996,20 @@ bool BattleScreen::update(float deltaSeconds) {
                     ex.timer = 0.4f;
                     ex.maxRadius = (it->type == Bot::Type::Boss) ? 2.0f : ((it->type == Bot::Type::Heavy) ? 1.2f : 0.8f);
                     botExplosions_.push_back(ex);
+                    // Отложенная смерть с областью эффекта смерти (псевдокод L: handleDelayedDeath).
+                    // Босс оставляет после себя зону урона, обычные боты — нет.
+                    if (it->type == Bot::Type::Boss) {
+                        AreaEffectZone dz;
+                        dz.x = it->x;
+                        dz.y = it->y;
+                        dz.radiusTiles = 1.5f;
+                        dz.damagePerSecond = 2.0f;
+                        dz.timer = 2.0f; // lives 2 seconds then disappears
+                        dz.active = true;
+                        areaEffectZones_.push_back(dz);
+                        __android_log_print(ANDROID_LOG_INFO, kTag,
+                            "Titan boss death area effect at (%.2f,%.2f)", it->x, it->y);
+                    }
                     __android_log_print(ANDROID_LOG_INFO, kTag,
                         "Titan bot eliminated at (%.2f,%.2f) total=%d/%d score=+%d combo=x%d",
                         it->x, it->y, botsEliminated_, botsSpawned_, points, comboCount_);
@@ -1019,9 +1033,11 @@ bool BattleScreen::update(float deltaSeconds) {
                     damageNumbers_.push_back(dn);
                     ++it;
                 }
-                // Заряд супер игрока за попадание (около 3 попаданий = полный заряд).
+                // Заряд супер игрока за урон (псевдокод L: getChargeUltiFromDamage).
+                // damage=3 per hit, chargeUltiFromDamage=1/3 => ~3 hits = full charge.
+                constexpr float kChargeUltiFromDamage = 1.0f / 3.0f;
                 if (!battleEnded_) {
-                    playerSuperCharge_ = std::min(1.0f, playerSuperCharge_ + 0.34f);
+                    playerSuperCharge_ = std::min(1.0f, playerSuperCharge_ + 3.0f * kChargeUltiFromDamage);
                     if (playerSuperCharge_ >= 1.0f) {
                         playerSuperReady_ = true;
                         playerSuperUsed_ = false;
