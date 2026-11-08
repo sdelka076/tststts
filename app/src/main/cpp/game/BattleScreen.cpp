@@ -1693,6 +1693,24 @@ bool BattleScreen::render(const Stage& stage, float deltaSeconds,
             submit(7, 0, hpFg);
         }
     }
+    // --- Next wave countdown (top left, below HP bar) ---
+    if (!battleEnded_ && !botSpawnPositions_.empty()) {
+        float timeUntilWave = 5.0f - waveTimer_;
+        if (timeUntilWave < 0.0f) timeUntilWave = 0.0f;
+        if (timeUntilWave > 0.0f && bots_.empty()) {
+            const float waveW = 160.0f;
+            const float waveH = 24.0f;
+            const float waveX = 20.0f;
+            const float waveY = 20.0f + 30.0f + 5.0f + 10.0f + 5.0f + 10.0f + 5.0f; // below HP bar
+            std::vector<Shape::Vertex> waveCdBg = {
+                {waveX, waveY, 0, 0, 0.2f, 0.2f, 0.3f, 0.8f, 0, 0, 0},
+                {waveX + waveW, waveY, 0, 0, 0.2f, 0.2f, 0.3f, 0.8f, 0, 0, 0},
+                {waveX + waveW, waveY + waveH, 0, 0, 0.2f, 0.2f, 0.3f, 0.8f, 0, 0, 0},
+                {waveX, waveY + waveH, 0, 0, 0.2f, 0.2f, 0.3f, 0.8f, 0, 0, 0},
+            };
+            submit(7, 0, waveCdBg);
+        }
+    }
     // --- Combo notification above player ---
     if (comboCount_ > 1 && comboTimer_ > 0.0f) {
         const float comboW = 100.0f;
