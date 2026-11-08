@@ -323,29 +323,27 @@ bool BattleScreen::enter(const battle::OriginalBattleAssets& assets,
         }
     }
 
-    // --- Bots: one bot per map marker '2'..'6' ---
+    // --- Bots: collect all spawn positions from map markers '2'..'6' ---
+    botSpawnPositions_.clear();
     for (char marker = '2'; marker <= '6'; ++marker) {
         for (std::size_t y = map_.height(); y > 0; --y) {
             const std::size_t row = y - 1;
             for (std::size_t x = 0; x < map_.width; ++x) {
                 if (map_.cellAt(x, row) == marker) {
-                    Bot bot;
-                    bot.x = static_cast<float>(x) + 0.5f;
-                    bot.y = static_cast<float>(row) + 0.5f;
-                    bot.animation = character.idleAnimationName;
-                    bot.hitpoints = 3;
-                    bots_.push_back(bot);
-                    ++botsSpawned_;
-                    goto next_bot_marker;
+                    botSpawnPositions_.emplace_back(
+                        static_cast<float>(x) + 0.5f,
+                        static_cast<float>(row) + 0.5f);
                 }
             }
         }
-    next_bot_marker:;
     }
-    if (!bots_.empty()) {
+    if (!botSpawnPositions_.empty()) {
         __android_log_print(ANDROID_LOG_INFO, kTag,
-            "BattleScreen spawned %zu bots on map=%s", bots_.size(), map_.name.c_str());
+            "BattleScreen found %zu bot spawn positions on map=%s",
+            botSpawnPositions_.size(), map_.name.c_str());
     }
+    // Spawn first wave immediately (1 bot).
+    spawnBotWave(1);
 
     __android_log_print(ANDROID_LOG_INFO, kTag,
         "BattleScreen entered map=%s size=%zux%zu theme=%s hero=%s speed=%d hitpoints=%d spawn=(%.1f,%.1f)",
@@ -353,6 +351,27 @@ bool BattleScreen::enter(const battle::OriginalBattleAssets& assets,
         character.characterName.c_str(), character.movementSpeed, maxHitpoints_,
         playerX_, playerY_);
     return true;
+}
+
+void BattleScreen::spawnBotWave(int count) {
+    int spawned = 0;
+    while (spawned < count && !botSpawnPositions_.empty()) {
+        auto [bx, by] = botSpawnPositions_.back();
+        botSpawnPositions_.pop_back();
+        Bot bot;
+        bot.x = bx;
+        bot.y = by;
+        bot.animation = "idle";
+        bot.hitpoints = 3;
+        bots_.push_back(bot);
+        ++botsSpawned_;
+        ++spawned;
+    }
+    if (spawned > 0) {
+        __android_log_print(ANDROID_LOG_INFO, kTag,
+            "BattleScreen wave %d spawned %d bots (remaining=%zu)",
+            currentWave_, spawned, botSpawnPositions_.size());
+    }
 }
 
 void BattleScreen::exit() {
@@ -420,6 +439,8 @@ void BattleScreen::resetMatchState() {
     playerSuperUsed_ = false;
     botsSpawned_ = 0;
     botsEliminated_ = 0;
+    currentWave_ = 0;
+    waveTimer_ = 0.0f;
     for (auto& bot : bots_) {
         bot.shootTimer_ = 0.0f;
         bot.superCharge_ = 0.0f;
@@ -427,6 +448,8 @@ void BattleScreen::resetMatchState() {
     }
     items_.clear();
     bots_.clear();
+    // Restart first wave after reset.
+    spawnBotWave(1);
     pointers_.clear();
     joystickX_ = joystickY_ = 0.0f;
     attackJoystickX_ = attackJoystickY_ = 0.0f;
@@ -537,8 +560,19 @@ bool BattleScreen::update(float deltaSeconds) {
             map_.name.c_str(), matchTimer_, battleEndResult_.c_str());
     }
 
-    // Victory condition: all bots eliminated.
-    if (!battleEnded_ && botsSpawned_ > 0 && bots_.empty()) {
+    // Wave spawning: when all bots from current wave are eliminated and more
+    // spawn positions remain, start the next wave after a short delay.
+    if (!battleEnded_ && bots_.empty() && !botSpawnPositions_.empty()) {
+        waveTimer_ += delta;
+        if (waveTimer_ >= 5.0f) { // 5 seconds between waves
+            ++currentWave_;
+            int waveSize = currentWave_; // wave 1 = 1 bot, wave 2 = 2 bots, etc.
+            spawnBotWave(waveSize);
+            waveTimer_ = 0.0f;
+        }
+    }
+    // Victory condition: all bots eliminated and no more spawn positions.
+    if (!battleEnded_ && botsSpawned_ > 0 && bots_.empty() && botSpawnPositions_.empty()) {
         battleEnded_ = true;
         battleEndResult_ = "victory";
         battleEndTrophies_ = 10; // base trophy gain for offline win

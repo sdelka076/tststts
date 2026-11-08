@@ -87,6 +87,8 @@ private:
     bool resolvePathfinderPosition(double& x, double& y) const;
     float animationTransitionWeight() const;
     bool buildHud(SupercellSWF& ui, const Stage& stage, std::string& error);
+    // Spawn a wave of bots from remaining spawn positions.
+    void spawnBotWave(int count);
     bool loadLevelResources(std::string& error);
     // Brawler eyes: the `*Face` exports of sc/characters.sc (csv_client/faces.csv)
     // are 3D scenes that live on the head bone, so they are rendered next to the
@@ -178,6 +180,11 @@ private:
     bool playerSuperUsed_ = false;   // супер уже использован в этом заряде
     int botsSpawned_ = 0;
     int botsEliminated_ = 0;
+    // Волновой спавн: все позиции маркеров '2'..'6', выпускаются порциями.
+    std::vector<std::pair<float, float>> botSpawnPositions_;
+    int currentWave_ = 0;
+    float waveTimer_ = 0.0f;
+    bool waveSpawnPending_ = false;
     std::string activeAnimation_;
     std::string playerName_;
     bool attackPressed_ = false;
