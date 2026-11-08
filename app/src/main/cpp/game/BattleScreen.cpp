@@ -643,6 +643,19 @@ bool BattleScreen::update(float deltaSeconds) {
             }
         }
     }
+
+    // Bot hit effects decay.
+    if (!botHitEffects_.empty()) {
+        auto it = botHitEffects_.begin();
+        while (it != botHitEffects_.end()) {
+            it->timer -= delta;
+            if (it->timer <= 0.0f) {
+                it = botHitEffects_.erase(it);
+            } else {
+                ++it;
+            }
+        }
+    }
     // Victory condition: all bots eliminated and no more spawn positions.
     if (!battleEnded_ && botsSpawned_ > 0 && bots_.empty() && botSpawnPositions_.empty()) {
         battleEnded_ = true;
@@ -887,6 +900,12 @@ bool BattleScreen::update(float deltaSeconds) {
                 } else {
                     __android_log_print(ANDROID_LOG_INFO, kTag,
                         "Titan bot hit at (%.2f,%.2f) hp=%d", it->x, it->y, it->hitpoints);
+                    // Эффект попадания пули.
+                    BotHitEffect he;
+                    he.x = it->x;
+                    he.y = it->y;
+                    he.timer = 0.15f;
+                    botHitEffects_.push_back(he);
                     ++it;
                 }
                 // Заряд супер игрока за попадание (около 3 попаданий = полный заряд).
@@ -1415,6 +1434,29 @@ bool BattleScreen::render(const Stage& stage, float deltaSeconds,
             if (ringVerts.size() > 2) {
                 submit(7, 0, ringVerts);
             }
+        }
+    }
+    // --- Bot hit effects: small red flashes ---
+    if (!botHitEffects_.empty()) {
+        const auto& m = camera_.viewProjection;
+        const auto project = [&](float wx, float wy) {
+            const float denominator = m[3] * wx + m[7] * wy + m[15];
+            return std::array<float, 2>{
+                ((m[0] * wx + m[4] * wy + m[12]) / denominator + 1.0f) * stage.logicalWidth() * 0.5f,
+                (1.0f - (m[1] * wx + m[5] * wy + m[13]) / denominator) * stage.logicalHeight() * 0.5f};
+        };
+        for (const auto& he : botHitEffects_) {
+            const float t = 1.0f - he.timer / 0.15f;
+            const auto pos = project(he.x * titan::battle::kLogicUnitsPerTile, -he.y * titan::battle::kLogicUnitsPerTile);
+            const float r = 8.0f * t;
+            const float a = 1.0f - t;
+            std::vector<Shape::Vertex> flashVerts = {
+                {pos[0] - r, pos[1] - r, 0, 0, 1.0f, 0.0f, 0.0f, a, 0, 0, 0},
+                {pos[0] + r, pos[1] - r, 0, 0, 1.0f, 0.0f, 0.0f, a, 0, 0, 0},
+                {pos[0] + r, pos[1] + r, 0, 0, 1.0f, 0.0f, 0.0f, a, 0, 0, 0},
+                {pos[0] - r, pos[1] + r, 0, 0, 1.0f, 0.0f, 0.0f, a, 0, 0, 0},
+            };
+            submit(7, 0, flashVerts);
         }
     }
     // --- Player super charge indicator (bottom center) ---

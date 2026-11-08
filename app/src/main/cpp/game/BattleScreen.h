@@ -232,6 +232,13 @@ private:
         float maxRadius = 0.0f;
     };
     std::vector<BotExplosion> botExplosions_;
+    // Short-lived hit effect when a bot is hit by a projectile.
+    struct BotHitEffect {
+        float x = 0.0f;
+        float y = 0.0f;
+        float timer = 0.0f;
+    };
+    std::vector<BotHitEffect> botHitEffects_;
 };
 
 }
