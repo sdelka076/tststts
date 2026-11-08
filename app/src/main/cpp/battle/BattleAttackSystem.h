@@ -80,6 +80,10 @@ public:
     void useSuper(float playerX, float playerY);
     float superChargePercent() const;
     void resetSuper();
+    // Gadget: limited-use special ability (2-3 charges per match).
+    bool hasGadgetCharges() const;
+    void useGadget();
+    int gadgetCharges() const;
 
 private:
     struct Projectile {
@@ -168,6 +172,8 @@ private:
     float superCooldownSeconds_ = 8.0f;
     bool superActive_ = false;
     float superActiveSeconds_ = 0.0f;
+    // Gadget charges (2-3 per match, typical for v36 brawlers).
+    int gadgetCharges_ = 2;
 };
 
 }

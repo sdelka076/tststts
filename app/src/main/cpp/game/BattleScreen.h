@@ -162,9 +162,12 @@ private:
     float attackJoystickCenterY_ = 0.0f;
     float superJoystickCenterX_ = 0.0f;
     float superJoystickCenterY_ = 0.0f;
+    float gadgetJoystickCenterX_ = 0.0f;
+    float gadgetJoystickCenterY_ = 0.0f;
     std::array<float, 4> moveJoystickBounds_{};
     std::array<float, 4> attackJoystickBounds_{};
     std::array<float, 4> superJoystickBounds_{};
+    std::array<float, 4> gadgetJoystickBounds_{};
     float canvasWidth_ = 1024.0f;
     float canvasHeight_ = 576.0f;
     int screenWidth_ = 1024;

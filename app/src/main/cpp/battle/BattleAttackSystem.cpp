@@ -921,4 +921,20 @@ void BattleAttackSystem::resetSuper() {
     superActiveSeconds_ = 0.0f;
 }
 
+bool BattleAttackSystem::hasGadgetCharges() const {
+    return gadgetCharges_ > 0;
+}
+
+void BattleAttackSystem::useGadget() {
+    if (gadgetCharges_ <= 0) return;
+    --gadgetCharges_;
+    queueVoice("useulti", 0.8f);
+    __android_log_print(ANDROID_LOG_INFO, kTag,
+        "Titan gadget used, charges remaining=%d", gadgetCharges_);
+}
+
+int BattleAttackSystem::gadgetCharges() const {
+    return gadgetCharges_;
+}
+
 }

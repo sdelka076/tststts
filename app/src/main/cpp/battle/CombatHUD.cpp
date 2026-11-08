@@ -49,6 +49,8 @@ bool CombatHUD::create(SupercellSWF& ui, const Stage& stage, std::string& error)
     centers_[1] = {width - halfSize * (0.28571f + 1.0f + 0.5f),
                    height - halfSize * (0.66667f + 1.9f)};
     centers_[2] = {width - 502.46f * scale_, height - 244.44f * scale_};
+    // Gadget button sits just left of the super button on the right side.
+    centers_[3] = {width - 700.0f * scale_, height - 244.44f * scale_};
     bottomRight_ = createUIClip(ui, "ingame_bottom_right", error);
     if (!bottomRight_) return false;
     bottomRight_->stopAllTimelines();
@@ -123,6 +125,7 @@ bool CombatHUD::render(float seconds, float moveX, float moveY, bool moving,
 const std::array<float, 2>& CombatHUD::moveCenter() const { return centers_[0]; }
 const std::array<float, 2>& CombatHUD::attackCenter() const { return centers_[1]; }
 const std::array<float, 2>& CombatHUD::superCenter() const { return centers_[2]; }
+const std::array<float, 2>& CombatHUD::gadgetCenter() const { return centers_[3]; }
 float CombatHUD::stickRadius() const { return 130.0f * scale_; }
 bool CombatHUD::hitExitButton(float stageX, float stageY) const {
     return bottomRight_ && bottomRight_->hitTestWorld(exitMatrix_, stageX, stageY);

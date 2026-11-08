@@ -494,6 +494,8 @@ bool BattleScreen::buildHud(SupercellSWF& ui, const Stage& stage, std::string& e
     attackJoystickCenterY_ = hud_.attackCenter()[1];
     superJoystickCenterX_ = hud_.superCenter()[0];
     superJoystickCenterY_ = hud_.superCenter()[1];
+    gadgetJoystickCenterX_ = hud_.gadgetCenter()[0];
+    gadgetJoystickCenterY_ = hud_.gadgetCenter()[1];
     const auto bounds = [&](float x, float y) {
         return std::array<float, 4>{x - moveJoystickRadius_, y - moveJoystickRadius_,
                                     x + moveJoystickRadius_, y + moveJoystickRadius_};
@@ -501,6 +503,7 @@ bool BattleScreen::buildHud(SupercellSWF& ui, const Stage& stage, std::string& e
     moveJoystickBounds_ = bounds(moveJoystickCenterX_, moveJoystickCenterY_);
     attackJoystickBounds_ = bounds(attackJoystickCenterX_, attackJoystickCenterY_);
     superJoystickBounds_ = bounds(superJoystickCenterX_, superJoystickCenterY_);
+    gadgetJoystickBounds_ = bounds(gadgetJoystickCenterX_, gadgetJoystickCenterY_);
     return true;
 }
 
@@ -838,6 +841,17 @@ bool BattleScreen::pointerDown(float stageX, float stageY, std::int32_t touchId)
         }
         return true;
     }
+    if (insideBounds(gadgetJoystickBounds_)) {
+        state.originX = gadgetJoystickCenterX_;
+        state.originY = gadgetJoystickCenterY_;
+        state.control = 5;
+        state.inside = true;
+        pointers_[touchId] = state;
+        if (attackSystem_.hasGadgetCharges()) {
+            attackSystem_.useGadget();
+        }
+        return true;
+    }
     const float joystickAreaWidth = assets_
         ? static_cast<float>(assets_->joystickAreaWidth()) : 0.0f;
     const bool inMoveArea = stageX >= 0.0f &&
@@ -886,6 +900,10 @@ bool BattleScreen::pointerMove(float stageX, float stageY, std::int32_t touchId)
         found->second.inside = true;
         return true;
     }
+    if (found->second.control == 5) {
+        found->second.inside = true;
+        return true;
+    }
     return false;
 }
 
@@ -912,6 +930,9 @@ bool BattleScreen::pointerUp(float stageX, float stageY, std::int32_t touchId) {
         return true;
     }
     if (control == 4) {
+        return true;
+    }
+    if (control == 5) {
         return true;
     }
     return true;
