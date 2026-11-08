@@ -14,6 +14,7 @@
 
 namespace titan {
 namespace {
+
 constexpr std::array<float, 6> identity{1, 0, 0, 1, 0, 0};
 
 std::array<float, 4> bounds(MovieClip& clip, const std::array<float, 6>& matrix,
@@ -79,10 +80,12 @@ bool EventSelectionScreen::enter(const EventCatalog& catalog, SupercellSWF& ui,
         error = "original screen_header has invalid viewport bounds";
         return false;
     }
+    // Horizontal list: the viewport spans the full stage width and clips cards
+    // that stick out on the left/right. Cards slide along X, not Y.
     viewport_.setClipBounds(0.0f, top_, static_cast<float>(stage.logicalWidth()), bottom_);
     if (!canvas_.gui.layer(4).addChildAt(viewport_, 0)) return false;
+
     float itemWidth = 0.0f, itemHeight = 0.0f;
-    std::size_t columns = 0;
     for (const auto& mode : catalog.modes()) {
         auto* card = canvas_.add(ui, "event_info", 8, 0, 0, 4, error, &viewport_);
         if (!card) return false;
@@ -95,10 +98,9 @@ bool EventSelectionScreen::enter(const EventCatalog& catalog, SupercellSWF& ui,
         if (cards_.empty()) {
             itemWidth = original[2] - original[0];
             itemHeight = original[3] - original[1];
-            columns = itemWidth * 2.0f <= stage.logicalWidth() ? 2 : 1;
             __android_log_print(ANDROID_LOG_INFO, "BrawlClientv36",
-                "EventSelectionScreen original event_info size=%.2fx%.2f columns=%zu",
-                itemWidth, itemHeight, columns);
+                "EventSelectionScreen original event_info size=%.2fx%.2f horizontal", itemWidth,
+                itemHeight);
         }
         for (const char* name : {"pro_league", "overlay_map_maker", "halloween",
                                  "button_quest_icon", "button_solo",
@@ -124,8 +126,6 @@ bool EventSelectionScreen::enter(const EventCatalog& catalog, SupercellSWF& ui,
             if (slot && icon) {
                 auto iconMatrix = slot->matrix();
                 const auto iconBounds = bounds(*icon, identity);
-                // event_mode is authored on the card's left edge; keep its Y anchor
-                // and align the icon's rendered left edge to the card's left edge.
                 const std::array<std::array<float, 2>, 4> corners{{
                     {iconBounds[0], iconBounds[1]}, {iconBounds[2], iconBounds[1]},
                     {iconBounds[0], iconBounds[3]}, {iconBounds[2], iconBounds[3]}
@@ -150,10 +150,15 @@ bool EventSelectionScreen::enter(const EventCatalog& catalog, SupercellSWF& ui,
         }
         if (auto* field = root->getTextFieldByName("gamemode_info_txt")) field->setVisible(false);
         if (auto* preview = root->getMovieClipByName("map_container")) preview->setVisible(false);
+
+        // Horizontal layout: cards placed side by side along X with a gap,
+        // vertically centered under the header.
         const std::size_t index = cards_.size();
-        const float x = (stage.logicalWidth() - columns * itemWidth) * 0.5f +
-            static_cast<float>(index % columns) * itemWidth - original[0];
-        const float y = top_ + static_cast<float>(index / columns) * itemHeight - original[1];
+        const float gap = 24.0f;
+        const float totalWidth = catalog.modes().size() * (itemWidth + gap) - gap;
+        const float startX = (stage.logicalWidth() - totalWidth) * 0.5f;
+        const float x = startX + static_cast<float>(index) * (itemWidth + gap) - original[0];
+        const float y = top_ + (bottom_ - top_ - itemHeight) * 0.5f - original[1];
         card->setMatrix({1, 0, 0, 1, x, y});
         const std::string buttonRoot = "event_info#" +
             std::to_string(canvas_.containers.size() - 1);
@@ -166,12 +171,14 @@ bool EventSelectionScreen::enter(const EventCatalog& catalog, SupercellSWF& ui,
             error = "button_timeline could not register event_info card animation";
             return false;
         }
-        cards_.push_back({card, root, mode.name, buttonRoot, y});
+        cards_.push_back({card, root, mode.name, buttonRoot, x});
     }
-    maximum_ = std::max(0.0f, top_ + std::ceil(static_cast<float>(cards_.size()) /
-        static_cast<float>(columns)) * itemHeight - bottom_);
+    // Scroll range along X: how far the row can be dragged left/right.
+    const float rowWidth = catalog.modes().size() * (itemWidth + 24.0f) - 24.0f;
+    maximum_ = std::max(0.0f, rowWidth - stage.logicalWidth());
     __android_log_print(ANDROID_LOG_INFO, "BrawlClientv36",
-        "EventSelectionScreen entered original cards=%zu scrollMax=%.1f", cards_.size(), maximum_);
+        "EventSelectionScreen entered horizontal cards=%zu scrollMax=%.1f", cards_.size(),
+        maximum_);
     return !cards_.empty();
 }
 
@@ -187,8 +194,6 @@ bool EventSelectionScreen::render(float seconds, const HomeScreen::Submit& submi
             setTimer(card.content, timerText(900 - elapsedWholeSeconds));
     }
     const bool rendered = canvas_.render(seconds, submit, font, textDraw, pointSize);
-    // Drag scrolling moves card matrices without rebuilding the scene, so the
-    // overlay pass needs a fresh submission for those frames only.
     overlayRendered_ = false;
     return rendered;
 }
@@ -204,14 +209,14 @@ void EventSelectionScreen::setScroll(float offset) {
     offset_ = std::clamp(offset, 0.0f, maximum_);
     for (const auto& card : cards_) {
         auto matrix = card.container->matrix();
-        matrix[5] = card.y - offset_;
+        matrix[4] = card.x - offset_;
         card.container->setMatrix(matrix);
         canvas_.buttonAnimations.setRootMatrix(card.buttonRoot, matrix);
     }
 }
 bool EventSelectionScreen::pointerDown(float x, float y, int id) {
     pointer_ = id;
-    startY_ = previousY_ = y;
+    startX_ = previousX_ = x;
     dragged_ = false;
     canvas_.buttonAnimations.pointerDown(id, x, y);
     return true;
@@ -219,9 +224,9 @@ bool EventSelectionScreen::pointerDown(float x, float y, int id) {
 bool EventSelectionScreen::pointerMove(float x, float y, int id) {
     if (id != pointer_) return false;
     canvas_.buttonAnimations.pointerMove(id, x, y);
-    if (std::abs(y - startY_) > 8.0f) dragged_ = true;
-    if (dragged_) setScroll(offset_ + previousY_ - y);
-    previousY_ = y;
+    if (std::abs(x - startX_) > 8.0f) dragged_ = true;
+    if (dragged_) setScroll(offset_ + previousX_ - x);
+    previousX_ = x;
     return true;
 }
 bool EventSelectionScreen::pointerUp(float x, float y, int id) {
@@ -233,8 +238,6 @@ bool EventSelectionScreen::pointerUp(float x, float y, int id) {
     }
     const std::string activatedButton = canvas_.buttonAnimations.pointerUp(id, x, y);
     if (activatedButton.ends_with("/button_info")) {
-        // Original card layout routes the info icon to event_info_popup without
-        // selecting the GameModeVariation, so the list stays underneath.
         std::string mode = selectedMode_;
         for (const auto& card : cards_) {
             if (activatedButton.find(card.buttonRoot) != std::string::npos) { mode = card.mode; break; }
@@ -258,7 +261,7 @@ bool EventSelectionScreen::pointerUp(float x, float y, int id) {
             selectedMode_ = card.mode;
             homeRequested_ = true;
             __android_log_print(ANDROID_LOG_INFO, "BrawlClientv36",
-                "EventSelectionScreen selected original GameModeVariation=%s", selectedMode_.c_str());
+                "EventSelectionScreen selected GameModeVariation=%s", selectedMode_.c_str());
             return true;
         }
     }

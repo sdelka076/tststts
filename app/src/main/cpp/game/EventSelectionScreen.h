@@ -40,7 +40,7 @@ private:
         MovieClip* content;
         std::string mode;
         std::string buttonRoot;
-        float y;
+        float x;
     };
     HeroScreenCanvas canvas_;
     ClippedSprite viewport_;
@@ -48,7 +48,7 @@ private:
     float top_ = 0.0f, bottom_ = 0.0f;
     float offset_ = 0.0f, maximum_ = 0.0f;
     int pointer_ = -1;
-    float startY_ = 0.0f, previousY_ = 0.0f;
+    float startX_ = 0.0f, previousX_ = 0.0f;
     bool dragged_ = false;
     float elapsedSeconds_ = 0.0f;
     int lastTimerSecond_ = -1;
