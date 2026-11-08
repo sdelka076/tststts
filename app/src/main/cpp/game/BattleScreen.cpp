@@ -1039,11 +1039,13 @@ bool BattleScreen::update(float deltaSeconds) {
         playerSuperReady_ = false;
         triggerVoice("useulti");
         constexpr float kPlayerSuperRadiusTiles = 3.5f;
-        constexpr int kPlayerSuperDamage = 999; // one-shot bots in range
+        constexpr int kPlayerSuperDamage = 999; // base damage, reduced by wave HP multiplier
+        int superDamage = kPlayerSuperDamage / waveHpMultiplier_;
+        if (superDamage < 1) superDamage = 1;
         int superHits = 0;
         for (auto& bot : bots_) {
             if (std::hypot(bot.x - playerX_, bot.y - playerY_) < kPlayerSuperRadiusTiles) {
-                bot.hitpoints = 0;
+                bot.hitpoints -= superDamage;
                 // Комбо за супер-взрыв.
                 comboTimer_ = 2.0f;
                 ++comboCount_;
