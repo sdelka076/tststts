@@ -7,6 +7,7 @@
 #include "battle/BattleAttackSystem.h"
 #include "battle/OriginalTileMapRenderer.h"
 #include "battle/CombatHUD.h"
+#include "battle/BattleIntro.h"
 #include "battle/BattleModeUI.h"
 #include "battle/Item.h"
 #include "battle/CharacterIndicators.h"
@@ -125,6 +126,8 @@ private:
     battle::BattleAttackSystem attackSystem_;
     battle::BattleModeUI modeUi_;
     battle::CharacterIndicators indicators_;
+    battle::BattleIntro intro_;
+    bool introActive_ = false;
     float matchTimer_ = 0.0f;
     float matchDurationSeconds_ = 180.0f;
     bool battleEnded_ = false;

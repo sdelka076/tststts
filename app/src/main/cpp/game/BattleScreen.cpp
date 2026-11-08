@@ -162,6 +162,17 @@ bool BattleScreen::enter(const battle::OriginalBattleAssets& assets,
     modeUi_.setSelectedVariation(variation);
     ++completedPreparationUnits;
     reportProgress();
+    // Battle intro plays before the match timer starts.
+    introActive_ = true;
+    if (!intro_.create(ui, stage, error)) {
+        error = "Battle intro could not be created: " + error;
+        exit();
+        return false;
+    }
+    intro_.setOnFinished([this]() {
+        introActive_ = false;
+        matchTimer_ = 0.0f;
+    });
     matchTimer_ = 0.0f;
     animationScenes_.clear();
     for (const std::string& animationName : animationNames) {
@@ -345,6 +356,7 @@ void BattleScreen::exit() {
     loaded_ = false;
     items_.clear();
     bots_.clear();
+    intro_.reset();
     shadows_.reset();
     requestHome_ = false;
     buttonClick_ = false;
@@ -393,6 +405,8 @@ void BattleScreen::exit() {
 
 void BattleScreen::resetMatchState() {
     if (!loaded_) return;
+    intro_.reset();
+    introActive_ = false;
     matchTimer_ = 0.0f;
     battleEnded_ = false;
     battleEndResult_ = "victory";
@@ -488,6 +502,15 @@ bool BattleScreen::buildHud(SupercellSWF& ui, const Stage& stage, std::string& e
 bool BattleScreen::update(float deltaSeconds) {
     if (!loaded_) return false;
     const float delta = std::max(deltaSeconds, 0.0f);
+
+    // The intro clip plays before the match starts. While it is active the
+    // game clock and input are frozen.
+    if (introActive_) {
+        if (!intro_.update(delta)) {
+            introActive_ = false;
+        }
+        return true;
+    }
 
     // Match timer: when it runs out the battle ends on time.
     matchTimer_ += delta;
@@ -870,6 +893,10 @@ bool BattleScreen::render(const Stage& stage, float deltaSeconds,
     if (!loaded_ || !submit) return false;
     canvasWidth_ = static_cast<float>(stage.logicalWidth());
     canvasHeight_ = static_cast<float>(stage.logicalHeight());
+    // While the intro plays, only the intro clip is rendered.
+    if (introActive_) {
+        return intro_.render(submit, font, textDraw, pointSize);
+    }
     screenWidth_ = stage.right();
     screenHeight_ = stage.bottom();
     stageScale_ = std::max(stage.scale(), 0.0001f);

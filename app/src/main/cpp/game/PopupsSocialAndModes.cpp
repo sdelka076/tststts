@@ -3269,9 +3269,18 @@ public:
 
     bool isFullScreen() const override { return false; }
 
+    void update(float seconds) override {
+        TitanPopup::update(seconds);
+        // `loop` was started with play() in enter(); MovieClip animates itself
+        // during render() while in Playing state.
+    }
+
     bool enter(PopupManager&, const PopupContext& ctx, std::string& error) override {
+        // Center the popup on screen explicitly: half stage width/height minus
+        // half the authored clip size, so it is truly centered regardless of
+        // the clip's registration point.
         panel_ = canvas.addCentered(ctx.ui, "matchmaking_popup", 1, ctx.stage, 4, error,
-                                    60.0f, 60.0f);
+                                    0.0f, 0.0f);
         if (!panel_ || !panel_->movieClip()) return false;
         MovieClip* root = panel_->movieClip();
         if (noHeading_) {
@@ -3286,8 +3295,9 @@ public:
         if (maxPlayers_ < 1) popupHide(root, {"quit_button"});
         if (MovieClip* start = popupFindClip(root, "start"))
             start->gotoAndStopFrameIndex(0);
-        if (MovieClip* loop = popupFindClip(root, "loop"))
-            loop->gotoAndStopFrameIndex(0);
+        // `loop` is the spinning loader: play it continuously while searching.
+        loopClip_ = popupFindClip(root, "loop");
+        if (loopClip_) loopClip_->play();
         return true;
     }
 
@@ -3336,6 +3346,7 @@ private:
     int maxPlayers_ = 0;
     bool noHeading_ = false;
     GUIContainer* panel_ = nullptr;
+    MovieClip* loopClip_ = nullptr;
 };
 
 // ============================================================================
