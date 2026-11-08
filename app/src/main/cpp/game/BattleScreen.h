@@ -222,6 +222,14 @@ private:
     };
     std::vector<Bot> bots_;
     std::vector<Bot::Type> botSpawnTypes_;
+    // Short-lived explosion effects when bots are eliminated.
+    struct BotExplosion {
+        float x = 0.0f;
+        float y = 0.0f;
+        float timer = 0.0f; // seconds remaining
+        float maxRadius = 0.0f;
+    };
+    std::vector<BotExplosion> botExplosions_;
 };
 
 }

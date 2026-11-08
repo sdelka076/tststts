@@ -616,6 +616,19 @@ bool BattleScreen::update(float deltaSeconds) {
     if (damageFlashAlpha_ > 0.0f) {
         damageFlashAlpha_ = std::max(0.0f, damageFlashAlpha_ - delta * 2.0f);
     }
+
+    // Bot explosion effects decay.
+    if (!botExplosions_.empty()) {
+        auto it = botExplosions_.begin();
+        while (it != botExplosions_.end()) {
+            it->timer -= delta;
+            if (it->timer <= 0.0f) {
+                it = botExplosions_.erase(it);
+            } else {
+                ++it;
+            }
+        }
+    }
     // Victory condition: all bots eliminated and no more spawn positions.
     if (!battleEnded_ && botsSpawned_ > 0 && bots_.empty() && botSpawnPositions_.empty()) {
         battleEnded_ = true;
@@ -838,6 +851,13 @@ bool BattleScreen::update(float deltaSeconds) {
                         case Bot::Type::Heavy: points = 500; break;
                     }
                     score_ += points;
+                    // Взрыв при уничтожении бота.
+                    BotExplosion ex;
+                    ex.x = it->x;
+                    ex.y = it->y;
+                    ex.timer = 0.4f;
+                    ex.maxRadius = (it->type == Bot::Type::Heavy) ? 1.2f : 0.8f;
+                    botExplosions_.push_back(ex);
                     __android_log_print(ANDROID_LOG_INFO, kTag,
                         "Titan bot eliminated at (%.2f,%.2f) total=%d/%d score=+%d",
                         it->x, it->y, botsEliminated_, botsSpawned_, points);
@@ -881,6 +901,13 @@ bool BattleScreen::update(float deltaSeconds) {
                     case Bot::Type::Heavy: points = 500; break;
                 }
                 score_ += points;
+                // Взрыв супер-атаки.
+                BotExplosion ex;
+                ex.x = bot.x;
+                ex.y = bot.y;
+                ex.timer = 0.5f;
+                ex.maxRadius = 1.5f;
+                botExplosions_.push_back(ex);
                 ++superHits;
             }
         }
@@ -1327,6 +1354,36 @@ bool BattleScreen::render(const Stage& stage, float deltaSeconds,
             {0.0f, ch, 0, 0, 0.8f, 0.0f, 0.0f, static_cast<float>(a) / 255.0f, 0, 0, 0},
         };
         submit(7, 0, flashVerts);
+    }
+    // --- Bot explosion effects ---
+    if (!botExplosions_.empty()) {
+        const auto& m = camera_.viewProjection;
+        const auto project = [&](float wx, float wy) {
+            const float denominator = m[3] * wx + m[7] * wy + m[15];
+            return std::array<float, 2>{
+                ((m[0] * wx + m[4] * wy + m[12]) / denominator + 1.0f) * stage.logicalWidth() * 0.5f,
+                (1.0f - (m[1] * wx + m[5] * wy + m[13]) / denominator) * stage.logicalHeight() * 0.5f};
+        };
+        const std::array<std::uint8_t, 7> white{255, 255, 255, 255, 0, 0, 0};
+        for (const auto& ex : botExplosions_) {
+            const float t = 1.0f - ex.timer / 0.5f; // 0 -> 1
+            const float radius = ex.maxRadius * t;
+            const auto pos = project(ex.x * titan::battle::kLogicUnitsPerTile, -ex.y * titan::battle::kLogicUnitsPerTile);
+            const float r = std::hypot(titan::battle::kLogicUnitsPerTile, 0.0f) * radius * 0.5f;
+            // Explosion ring: yellow-orange fading out
+            const float a = 1.0f - t;
+            std::vector<Shape::Vertex> ringVerts;
+            const int segments = 12;
+            for (int i = 0; i <= segments; ++i) {
+                const float angle = 2.0f * 3.1415926f * i / segments;
+                const float x = pos[0] + std::cos(angle) * r;
+                const float y = pos[1] + std::sin(angle) * r;
+                ringVerts.push_back({x, y, 0, 0, 1.0f, 0.5f, 0.0f, a, 0, 0, 0});
+            }
+            if (ringVerts.size() > 2) {
+                submit(7, 0, ringVerts);
+            }
+        }
     }
     // --- Player super charge indicator (bottom center) ---
     if (playerSuperCharge_ > 0.0f) {
