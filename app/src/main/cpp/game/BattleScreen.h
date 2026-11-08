@@ -173,6 +173,9 @@ private:
     float movementTelemetryMagnitudeSeconds_ = 0.0f;
     int maxHitpoints_ = 0;
     int playerHitpoints_ = 0;
+    float playerSuperCharge_ = 0.0f; // 0.0..1.0 player super charge
+    bool playerSuperReady_ = false;  // супер заряжен и готов к использованию
+    bool playerSuperUsed_ = false;   // супер уже использован в этом заряде
     int botsSpawned_ = 0;
     int botsEliminated_ = 0;
     std::string activeAnimation_;

@@ -415,6 +415,9 @@ void BattleScreen::resetMatchState() {
     battleEndResult_ = "victory";
     battleEndTrophies_ = 0;
     playerHitpoints_ = maxHitpoints_;
+    playerSuperCharge_ = 0.0f;
+    playerSuperReady_ = false;
+    playerSuperUsed_ = false;
     botsSpawned_ = 0;
     botsEliminated_ = 0;
     for (auto& bot : bots_) bot.shootTimer_ = 0.0f;
@@ -716,6 +719,44 @@ bool BattleScreen::update(float deltaSeconds) {
                         "Titan bot hit at (%.2f,%.2f) hp=%d", it->x, it->y, it->hitpoints);
                     ++it;
                 }
+                // Заряд супер игрока за попадание (около 3 попаданий = полный заряд).
+                if (!battleEnded_) {
+                    playerSuperCharge_ = std::min(1.0f, playerSuperCharge_ + 0.34f);
+                    if (playerSuperCharge_ >= 1.0f) {
+                        playerSuperReady_ = true;
+                        playerSuperUsed_ = false;
+                        __android_log_print(ANDROID_LOG_INFO, kTag,
+                            "Titan player super ready charge=%.2f", playerSuperCharge_);
+                    }
+                }
+            } else {
+                ++it;
+            }
+        }
+    }
+
+    // --- Player super activation: AoE blast around player ---
+    if (attackPressed_ && playerSuperReady_ && !playerSuperUsed_ && !battleEnded_) {
+        playerSuperUsed_ = true;
+        playerSuperCharge_ = 0.0f;
+        playerSuperReady_ = false;
+        constexpr float kPlayerSuperRadiusTiles = 3.5f;
+        constexpr int kPlayerSuperDamage = 999; // one-shot bots in range
+        int superHits = 0;
+        for (auto& bot : bots_) {
+            if (std::hypot(bot.x - playerX_, bot.y - playerY_) < kPlayerSuperRadiusTiles) {
+                bot.hitpoints = 0;
+                ++superHits;
+            }
+        }
+        __android_log_print(ANDROID_LOG_INFO, kTag,
+            "Titan player SUPER activated at (%.2f,%.2f) radius=%.1f hits=%d",
+            playerX_, playerY_, kPlayerSuperRadiusTiles, superHits);
+        // Убитые боты обрабатываются ниже в системе урона (checkHit не нужен — hitpoints=0).
+        for (auto it = bots_.begin(); it != bots_.end();) {
+            if (it->hitpoints <= 0) {
+                ++botsEliminated_;
+                it = bots_.erase(it);
             } else {
                 ++it;
             }
