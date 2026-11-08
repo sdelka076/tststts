@@ -173,6 +173,8 @@ private:
     float movementTelemetryMagnitudeSeconds_ = 0.0f;
     int maxHitpoints_ = 0;
     int playerHitpoints_ = 0;
+    int botsSpawned_ = 0;
+    int botsEliminated_ = 0;
     std::string activeAnimation_;
     std::string playerName_;
     bool attackPressed_ = false;

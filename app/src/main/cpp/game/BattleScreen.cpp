@@ -335,6 +335,7 @@ bool BattleScreen::enter(const battle::OriginalBattleAssets& assets,
                     bot.animation = character.idleAnimationName;
                     bot.hitpoints = 3;
                     bots_.push_back(bot);
+                    ++botsSpawned_;
                     goto next_bot_marker;
                 }
             }
@@ -414,6 +415,8 @@ void BattleScreen::resetMatchState() {
     battleEndResult_ = "victory";
     battleEndTrophies_ = 0;
     playerHitpoints_ = maxHitpoints_;
+    botsSpawned_ = 0;
+    botsEliminated_ = 0;
     items_.clear();
     bots_.clear();
     pointers_.clear();
@@ -524,6 +527,16 @@ bool BattleScreen::update(float deltaSeconds) {
         __android_log_print(ANDROID_LOG_INFO, kTag,
             "Titan battle ended on time map=%s timer=%.1f result=%s",
             map_.name.c_str(), matchTimer_, battleEndResult_.c_str());
+    }
+
+    // Victory condition: all bots eliminated.
+    if (!battleEnded_ && botsSpawned_ > 0 && bots_.empty()) {
+        battleEnded_ = true;
+        battleEndResult_ = "victory";
+        battleEndTrophies_ = 10; // base trophy gain for offline win
+        __android_log_print(ANDROID_LOG_INFO, kTag,
+            "Titan battle victory map=%s botsEliminated=%d trophies=%d",
+            map_.name.c_str(), botsEliminated_, battleEndTrophies_);
     }
 
     groundRenderer_.advanceAnimation(delta);
@@ -692,8 +705,10 @@ bool BattleScreen::update(float deltaSeconds) {
         while (it != bots_.end()) {
             if (attackSystem_.checkHit(it->x, it->y, kHitRangeTiles)) {
                 if (--it->hitpoints <= 0) {
+                    ++botsEliminated_;
                     __android_log_print(ANDROID_LOG_INFO, kTag,
-                        "Titan bot eliminated at (%.2f,%.2f)", it->x, it->y);
+                        "Titan bot eliminated at (%.2f,%.2f) total=%d/%d",
+                        it->x, it->y, botsEliminated_, botsSpawned_);
                     it = bots_.erase(it);
                 } else {
                     __android_log_print(ANDROID_LOG_INFO, kTag,
