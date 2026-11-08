@@ -400,6 +400,10 @@ void BattleScreen::spawnBotWave(int count) {
         botSpawnPositions_.pop_back();
         auto botType = botSpawnTypes_.back();
         botSpawnTypes_.pop_back();
+        // Every 5th wave: boss instead of normal bot.
+        if (currentWave_ % 5 == 0 && spawned == 0 && !botSpawnPositions_.empty()) {
+            botType = Bot::Type::Boss;
+        }
         Bot bot;
         bot.x = bx;
         bot.y = by;
@@ -422,6 +426,12 @@ void BattleScreen::spawnBotWave(int count) {
                 bot.hitpoints = 5;
                 bot.maxHitpoints = 5;
                 bot.moveSpeed_ = 1.5f; // slow
+                bot.superCharge_ = 0.0f;
+                break;
+            case Bot::Type::Boss:
+                bot.hitpoints = 20;
+                bot.maxHitpoints = 20;
+                bot.moveSpeed_ = 2.0f; // slower but tanky
                 bot.superCharge_ = 0.0f;
                 break;
         }
@@ -941,6 +951,7 @@ bool BattleScreen::update(float deltaSeconds) {
                         case Bot::Type::Light: basePoints = 100; break;
                         case Bot::Type::Medium: basePoints = 300; break;
                         case Bot::Type::Heavy: basePoints = 500; break;
+                        case Bot::Type::Boss: basePoints = 2000; break;
                     }
                     int points = basePoints * std::min(comboCount_, 5);
                     score_ += points;
@@ -949,7 +960,7 @@ bool BattleScreen::update(float deltaSeconds) {
                     ex.x = it->x;
                     ex.y = it->y;
                     ex.timer = 0.4f;
-                    ex.maxRadius = (it->type == Bot::Type::Heavy) ? 1.2f : 0.8f;
+                    ex.maxRadius = (it->type == Bot::Type::Boss) ? 2.0f : ((it->type == Bot::Type::Heavy) ? 1.2f : 0.8f);
                     botExplosions_.push_back(ex);
                     __android_log_print(ANDROID_LOG_INFO, kTag,
                         "Titan bot eliminated at (%.2f,%.2f) total=%d/%d score=+%d combo=x%d",
@@ -1001,6 +1012,7 @@ bool BattleScreen::update(float deltaSeconds) {
                     case Bot::Type::Light: basePoints = 100; break;
                     case Bot::Type::Medium: basePoints = 300; break;
                     case Bot::Type::Heavy: basePoints = 500; break;
+                    case Bot::Type::Boss: basePoints = 2000; break;
                 }
                 int points = basePoints * std::min(comboCount_, 5);
                 score_ += points;
@@ -1009,7 +1021,7 @@ bool BattleScreen::update(float deltaSeconds) {
                 ex.x = bot.x;
                 ex.y = bot.y;
                 ex.timer = 0.5f;
-                ex.maxRadius = 1.5f;
+                ex.maxRadius = (bot.type == Bot::Type::Boss) ? 2.5f : 1.5f;
                 botExplosions_.push_back(ex);
                 ++superHits;
             }
@@ -1115,10 +1127,12 @@ bool BattleScreen::update(float deltaSeconds) {
     if (!battleEnded_) {
         int botDmg = 0;
         for (const auto& bot : bots_) {
-            if (bot.type == Bot::Type::Heavy) botDmg = 2;
+            if (bot.type == Bot::Type::Boss) botDmg = 3;
+            else if (bot.type == Bot::Type::Heavy) botDmg = 2;
             else if (bot.type == Bot::Type::Medium) botDmg = std::max(botDmg, 1);
             else botDmg = std::max(botDmg, 1);
         }
+        // Boss deals 3 damage, Heavy 2, others 1.
         if (botDmg > 0 && attackSystem_.checkHit(playerX_, playerY_, kHitRangeTiles)) {
             playerHitpoints_ -= botDmg;
             damageFlashAlpha_ = 1.0f;
@@ -1142,7 +1156,7 @@ bool BattleScreen::update(float deltaSeconds) {
     if (!battleEnded_) {
         for (const auto& bot : bots_) {
             if (std::hypot(bot.x - playerX_, bot.y - playerY_) < 0.6f) {
-                int contactDmg = (bot.type == Bot::Type::Heavy) ? 2 : 1;
+                int contactDmg = (bot.type == Bot::Type::Boss) ? 3 : (bot.type == Bot::Type::Heavy) ? 2 : 1;
                 playerHitpoints_ -= contactDmg;
                 damageFlashAlpha_ = 1.0f;
                 if (playerHitpoints_ <= 0) {
@@ -1202,6 +1216,7 @@ bool BattleScreen::update(float deltaSeconds) {
                                 case Bot::Type::Light: basePoints = 100; break;
                                 case Bot::Type::Medium: basePoints = 300; break;
                                 case Bot::Type::Heavy: basePoints = 500; break;
+                                case Bot::Type::Boss: basePoints = 2000; break;
                             }
                             int points = basePoints * std::min(comboCount_, 5);
                             score_ += points;
@@ -1209,7 +1224,7 @@ bool BattleScreen::update(float deltaSeconds) {
                             ex.x = bot.x;
                             ex.y = bot.y;
                             ex.timer = 0.4f;
-                            ex.maxRadius = 0.8f;
+                            ex.maxRadius = (bot.type == Bot::Type::Boss) ? 2.0f : 0.8f;
                             botExplosions_.push_back(ex);
                             __android_log_print(ANDROID_LOG_INFO, kTag,
                                 "Titan bot eliminated by damage zone score=+%d", points);
@@ -1493,6 +1508,7 @@ bool BattleScreen::render(const Stage& stage, float deltaSeconds,
                 case Bot::Type::Light: fgR = 0.9f; fgG = 0.9f; fgB = 0.1f; break;
                 case Bot::Type::Medium: fgR = 0.1f; fgG = 0.8f; fgB = 0.1f; break;
                 case Bot::Type::Heavy: fgR = 0.9f; fgG = 0.1f; fgB = 0.1f; break;
+                case Bot::Type::Boss: fgR = 0.8f; fgG = 0.0f; fgB = 0.8f; break;
             }
             // Background (dark red)
             std::vector<Shape::Vertex> bgVerts = {
