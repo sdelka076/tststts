@@ -162,6 +162,17 @@ bool BattleScreen::enter(const battle::OriginalBattleAssets& assets,
     modeUi_.setSelectedVariation(variation);
     ++completedPreparationUnits;
     reportProgress();
+    // Battle intro plays before the match timer starts.
+    introActive_ = true;
+    if (!intro_.create(ui, stage, error)) {
+        error = "Battle intro could not be created: " + error;
+        exit();
+        return false;
+    }
+    intro_.setOnFinished([this]() {
+        introActive_ = false;
+        matchTimer_ = 0.0f;
+    });
     animationScenes_.clear();
     for (const std::string& animationName : animationNames) {
         const auto animationPath = character.animationFiles.find(animationName);
@@ -278,6 +289,60 @@ bool BattleScreen::enter(const battle::OriginalBattleAssets& assets,
     loaded_ = true;
     ++completedPreparationUnits;
     reportProgress();
+
+    // --- Items: best-effort spawn from sc/items.sc around the player spawn ---
+    {
+        battle::SCWFileDecoder itemScene;
+        std::string itemError;
+        if (itemScene.load("sc/items.sc", itemError)) {
+            const std::array<std::pair<float, float>, 4> itemSpawns{{
+                {playerX_ + 2.0f, playerY_ + 2.0f},
+                {playerX_ - 2.0f, playerY_ + 2.0f},
+                {playerX_ + 2.0f, playerY_ - 2.0f},
+                {playerX_ - 2.0f, playerY_ - 2.0f},
+            }};
+            for (const auto& [ix, iy] : itemSpawns) {
+                battle::SCWFileDecoder itemScene;
+                std::string itemError;
+                if (!itemScene.load("sc/items.sc", itemError)) continue;
+                auto item = std::make_unique<battle::Item>();
+                item->setExport("item_gem");
+                item->setPosition(ix, iy);
+                item->setLifetime(60.0f);
+                item->setCanBePickedUp(true);
+                if (item->load(std::move(itemScene), itemError)) {
+                    items_.push_back(std::move(item));
+                }
+            }
+            if (!items_.empty()) {
+                __android_log_print(ANDROID_LOG_INFO, kTag,
+                    "BattleScreen spawned %zu items on map=%s", items_.size(), map_.name.c_str());
+            }
+        }
+    }
+
+    // --- Bots: one bot per map marker '2'..'6' ---
+    for (char marker = '2'; marker <= '6'; ++marker) {
+        for (std::size_t y = map_.height(); y > 0; --y) {
+            const std::size_t row = y - 1;
+            for (std::size_t x = 0; x < map_.width; ++x) {
+                if (map_.cellAt(x, row) == marker) {
+                    Bot bot;
+                    bot.x = static_cast<float>(x) + 0.5f;
+                    bot.y = static_cast<float>(row) + 0.5f;
+                    bot.animation = character.idleAnimationName;
+                    bots_.push_back(bot);
+                    goto next_bot_marker;
+                }
+            }
+        }
+    next_bot_marker:;
+    }
+    if (!bots_.empty()) {
+        __android_log_print(ANDROID_LOG_INFO, kTag,
+            "BattleScreen spawned %zu bots on map=%s", bots_.size(), map_.name.c_str());
+    }
+
     __android_log_print(ANDROID_LOG_INFO, kTag,
         "BattleScreen entered map=%s size=%zux%zu theme=%s hero=%s speed=%d hitpoints=%d spawn=(%.1f,%.1f)",
         map_.name.c_str(), map_.width, map_.height(), locationTheme_.name.c_str(),
@@ -288,6 +353,9 @@ bool BattleScreen::enter(const battle::OriginalBattleAssets& assets,
 
 void BattleScreen::exit() {
     loaded_ = false;
+    items_.clear();
+    bots_.clear();
+    intro_.reset();
     shadows_.reset();
     requestHome_ = false;
     buttonClick_ = false;
@@ -336,6 +404,14 @@ void BattleScreen::exit() {
 
 void BattleScreen::resetMatchState() {
     if (!loaded_) return;
+    intro_.reset();
+    introActive_ = false;
+    matchTimer_ = 0.0f;
+    battleEnded_ = false;
+    battleEndResult_ = "victory";
+    battleEndTrophies_ = 0;
+    items_.clear();
+    bots_.clear();
     pointers_.clear();
     joystickX_ = joystickY_ = 0.0f;
     attackJoystickX_ = attackJoystickY_ = 0.0f;
@@ -425,6 +501,27 @@ bool BattleScreen::buildHud(SupercellSWF& ui, const Stage& stage, std::string& e
 bool BattleScreen::update(float deltaSeconds) {
     if (!loaded_) return false;
     const float delta = std::max(deltaSeconds, 0.0f);
+
+    // The intro clip plays before the match starts. While it is active the
+    // game clock and input are frozen.
+    if (introActive_) {
+        if (!intro_.update(delta)) {
+            introActive_ = false;
+        }
+        return true;
+    }
+
+    // Match timer: when it runs out the battle ends on time.
+    matchTimer_ += delta;
+    if (!battleEnded_ && matchTimer_ >= matchDurationSeconds_) {
+        battleEnded_ = true;
+        battleEndResult_ = "defeat";
+        battleEndTrophies_ = 0;
+        __android_log_print(ANDROID_LOG_INFO, kTag,
+            "Titan battle ended on time map=%s timer=%.1f result=%s",
+            map_.name.c_str(), matchTimer_, battleEndResult_.c_str());
+    }
+
     groundRenderer_.advanceAnimation(delta);
     environmentRenderer_.advanceAnimation(delta);
     for (auto& layer : backgroundLayers_) layer->renderer.advanceAnimation(delta);
@@ -567,6 +664,22 @@ bool BattleScreen::update(float deltaSeconds) {
     facingRadians_ = modelAngleDegrees_ * 0.017453292519943295f;
     cameraFollow_.update(delta, playerX_, playerY_, canvasWidth_, canvasHeight_,
         map_.width * battle::kLogicUnitsPerTile, map_.height() * battle::kLogicUnitsPerTile);
+
+    // Items: advance lifetime and pick-up (player walks over the item).
+    if (!items_.empty()) {
+        const float pickRange = 1.2f;
+        auto it = items_.begin();
+        while (it != items_.end()) {
+            (*it)->advance(delta);
+            if ((*it)->isExpired() ||
+                ((*it)->canBePickedUp() &&
+                 std::hypot((*it)->x() - playerX_, (*it)->y() - playerY_) < pickRange)) {
+                it = items_.erase(it);
+            } else {
+                ++it;
+            }
+        }
+    }
     return true;
 }
 
@@ -777,6 +890,12 @@ bool BattleScreen::render(const Stage& stage, float deltaSeconds,
                           const HomeScreen::Submit& submit, NativeFont* font,
                           const TextField::Draw& textDraw, float pointSize) {
     if (!loaded_ || !submit) return false;
+    // While the intro plays, only the intro clip is rendered.
+    if (introActive_) {
+        canvasWidth_ = static_cast<float>(stage.logicalWidth());
+        canvasHeight_ = static_cast<float>(stage.logicalHeight());
+        return intro_.render(submit, font, textDraw, pointSize);
+    }
     canvasWidth_ = static_cast<float>(stage.logicalWidth());
     canvasHeight_ = static_cast<float>(stage.logicalHeight());
     screenWidth_ = stage.right();
@@ -850,14 +969,26 @@ bool BattleScreen::renderWorld(int width, int height) {
         faceRenderer_.advanceAnimation(0.016f);
         faceRenderer_.render(width, height, mapWidth, mapHeight, playerX_, playerY_, false);
     }
+    // Items are drawn on top of the map, in world coordinates.
+    for (auto& item : items_) {
+        item->render(width, height, mapWidth, mapHeight, 0.0f, 0.0f, false);
+    }
     return true;
 }
 
 bool BattleScreen::renderModel(int width, int height) {
-    return loaded_ && modelRenderer_.renderCamera(width, height, camera_,
+    if (!loaded_) return false;
+    const bool ok = modelRenderer_.renderCamera(width, height, camera_,
         playerX_, playerY_, animationElapsedSeconds_, facingRadians_, activeAnimation_,
         1.6f * height / 576.0f, true, transitionFromAnimation_, transitionFromElapsedSeconds_,
         animationTransitionWeight());
+    // Bots share the player's skinned model but stand at their own positions.
+    for (const auto& bot : bots_) {
+        modelRenderer_.renderCamera(width, height, camera_,
+            bot.x, bot.y, bot.elapsedSeconds, bot.facingRadians, bot.animation,
+            1.6f * height / 576.0f, true, std::string{}, 0.0f, 1.0f);
+    }
+    return ok;
 }
 
 bool BattleScreen::isLoaded() const { return loaded_; }

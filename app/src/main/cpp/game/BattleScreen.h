@@ -7,7 +7,9 @@
 #include "battle/BattleAttackSystem.h"
 #include "battle/OriginalTileMapRenderer.h"
 #include "battle/CombatHUD.h"
+#include "battle/BattleIntro.h"
 #include "battle/BattleModeUI.h"
+#include "battle/Item.h"
 #include "battle/CharacterIndicators.h"
 #include "battle/LogicTileCollision.h"
 
@@ -45,6 +47,12 @@ public:
     bool backButtonPressed();
     bool consumeHomeRequest();
     bool consumeButtonClick();
+    // Returns true once the battle has ended (time expired or a game-over
+    // condition was reached). The result/trophies are read via battleEndResult
+    // / battleEndTrophies before the flag is consumed.
+    bool consumeBattleEnd() { return std::exchange(battleEnded_, false); }
+    const std::string& battleEndResult() const { return battleEndResult_; }
+    int battleEndTrophies() const { return battleEndTrophies_; }
     bool render(const Stage& stage, float deltaSeconds,
                 const HomeScreen::Submit& submit, NativeFont* font,
                 const TextField::Draw& textDraw, float pointSize);
@@ -118,6 +126,13 @@ private:
     battle::BattleAttackSystem attackSystem_;
     battle::BattleModeUI modeUi_;
     battle::CharacterIndicators indicators_;
+    battle::BattleIntro intro_;
+    bool introActive_ = false;
+    float matchTimer_ = 0.0f;
+    float matchDurationSeconds_ = 180.0f;
+    bool battleEnded_ = false;
+    std::string battleEndResult_ = "victory";
+    int battleEndTrophies_ = 0;
     std::unordered_map<std::int32_t, PointerState> pointers_;
     double spawnX_ = 8.0;
     double spawnY_ = 24.0;
@@ -163,6 +178,18 @@ private:
     bool loaded_ = false;
     bool requestHome_ = false;
     bool buttonClick_ = false;
+    // Pick-up items spawned on the map (gems, boosts, ...).
+    std::vector<std::unique_ptr<battle::Item>> items_;
+    // Bot brawlers: one skinned model instance per bot, spawned on map markers
+    // '2'..'6'. They only play idle/walk animation and do not shoot.
+    struct Bot {
+        std::string animation;
+        float elapsedSeconds = 0.0f;
+        float x = 0.0f;
+        float y = 0.0f;
+        float facingRadians = 0.0f;
+    };
+    std::vector<Bot> bots_;
 };
 
 }

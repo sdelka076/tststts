@@ -62,7 +62,9 @@ enum class PopupKind : std::uint8_t {
     EditControls,
     TermsInfo,
     LatencyInfo,
-    SupercellId
+    SupercellId,
+    WaitingPopup,
+    BattleEnd
 };
 
 struct PopupContext;

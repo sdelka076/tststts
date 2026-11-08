@@ -547,6 +547,9 @@ private:
     std::optional<PopupRequest> pendingPopup_;
     std::string popupThemeExport_;
     std::string popupEventMode_;
+    // Set when the battle ended (timer or game-over) and the end popup has been
+    // opened; once the popup closes the state machine returns to Home.
+    bool battleEndPending_ = false;
 
     OfflineGameDataAdapter offlineDataSource_;
     InitState initState_;

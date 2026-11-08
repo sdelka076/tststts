@@ -1234,11 +1234,12 @@ public:
             const std::string mode = ctx.selectedEventMode.empty()
                 ? (ctx.events.modes().empty() ? std::string("GemGrab") : ctx.events.modes().front().name)
                 : ctx.selectedEventMode;
-            PopupBattleLaunchRequest request;
-            request.modeName = mode;
-            request.mapName = ctx.selectedEventLocation.name;
-            request.themeName = ctx.selectedEventLocation.theme;
-            manager.requestBattle(std::move(request));
+            // Fake matchmaking: open the waiting popup instead of starting the
+            // battle immediately. The player can quit the search at any time.
+            PopupRequest request{PopupKind::WaitingPopup};
+            request.intParam = 1;   // players
+            request.secondaryParam = "8"; // maxPlayers
+            manager.open(request, ctx);
             return true;
         }
         return false;
@@ -3241,6 +3242,179 @@ private:
     GUIContainer* frame_ = nullptr;
 };
 
+std::string replacePlaceholders(std::string text, std::string_view a, std::string_view b) {
+    std::size_t pos = text.find("<x>");
+    if (pos != std::string::npos) text.replace(pos, 3, std::string(a));
+    pos = text.find("<y>");
+    if (pos != std::string::npos) text.replace(pos, 3, std::string(b));
+    pos = text.find("<NUMBER>");
+    if (pos != std::string::npos) text.replace(pos, 8, std::string(a));
+    pos = text.find("<NUMBER2>");
+    if (pos != std::string::npos) text.replace(pos, 9, std::string(b));
+    return text;
+}
+
+// ============================================================================
+// WaitingPopup (`matchmaking_popup`)
+//   Fake matchmaking screen: shows a heading, a players counter (x/y), a hint
+//   and a quit button. `start` plays once, `loop` keeps spinning while the
+//   client pretends to search for opponents.
+// ============================================================================
+
+class WaitingPopup final : public TitanPopup {
+public:
+    WaitingPopup(bool themeBg, bool playingAgain, int players, int maxPlayers, bool noHeading)
+        : themeBg_(themeBg), playingAgain_(playingAgain), players_(players),
+          maxPlayers_(maxPlayers), noHeading_(noHeading) {}
+
+    bool isFullScreen() const override { return false; }
+
+    bool enter(PopupManager&, const PopupContext& ctx, std::string& error) override {
+        panel_ = canvas.addCentered(ctx.ui, "matchmaking_popup", 1, ctx.stage, 4, error,
+                                    60.0f, 60.0f);
+        if (!panel_ || !panel_->movieClip()) return false;
+        MovieClip* root = panel_->movieClip();
+        if (noHeading_) {
+            popupHide(root, {"heading_txt"});
+        } else {
+            popupSetText(root, "heading_txt",
+                popupLoc("TID_MATCHMAKING_HEADING", "MATCHMAKING"), true);
+        }
+        updateStatusTexts(root);
+        popupSetText(root, "quit_button/txt",
+            popupLoc("TID_MATCHMAKING_QUIT", "QUIT"), true);
+        if (maxPlayers_ < 1) popupHide(root, {"quit_button"});
+        if (MovieClip* start = popupFindClip(root, "start"))
+            start->gotoAndStopFrameIndex(0);
+        if (MovieClip* loop = popupFindClip(root, "loop"))
+            loop->gotoAndStopFrameIndex(0);
+        return true;
+    }
+
+    // Called by the (fake) matchmaking loop to refresh the players counter.
+    void setStatus(int players, int maxPlayers, bool playingAgain) {
+        players_ = players;
+        maxPlayers_ = maxPlayers;
+        playingAgain_ = playingAgain;
+        if (panel_ && panel_->movieClip()) updateStatusTexts(panel_->movieClip());
+    }
+
+    bool onTap(PopupManager& manager, const PopupContext& ctx, float x, float y) override {
+        if (!panel_) return false;
+        if (canvas.hit(panel_, "quit_button", x, y)) {
+            manager.pop(&ctx);
+            return true;
+        }
+        return false;
+    }
+
+private:
+    void updateStatusTexts(MovieClip* root) {
+        std::string playersText = replacePlaceholders(
+            popupLoc("TID_MATCHMAKING_PLAYERS", "PLAYERS <x>/<y>"),
+            std::to_string(players_), std::to_string(maxPlayers_));
+        popupSetText(root, "players_txt", playersText, true);
+        if (playingAgain_) {
+            popupSetText(root, "hint_header_txt",
+                popupLoc("TID_PLAYING_AGAIN", "PLAYING AGAIN <NUMBER>/<NUMBER2>"), true);
+            popupSetText(root, "hint_txt",
+                popupLoc("TID_HINT_HEADER", "Finding opponents..."), false, true);
+        } else {
+            popupHide(root, {"hint_header_txt", "hint_txt"});
+        }
+        // Gray out the quit button when the lobby is full; hide it entirely
+        // when there is no max player cap (ranked/empty queue).
+        if (maxPlayers_ >= 1 && players_ >= maxPlayers_) {
+            // button disabled visual state is handled by the authored clip;
+            // we keep it tappable so the player can always leave.
+        }
+    }
+
+    bool themeBg_ = false;
+    bool playingAgain_ = false;
+    int players_ = 0;
+    int maxPlayers_ = 0;
+    bool noHeading_ = false;
+    GUIContainer* panel_ = nullptr;
+};
+
+// ============================================================================
+// BattleEndPopup (`screen_area` in sc/ui.sc)
+//   Battle end / results screen. Shows victory/defeat/draw, score, player name,
+//   map name and Return Home / Play Again / Proceed buttons.
+// ============================================================================
+
+class BattleEndPopup final : public TitanPopup {
+public:
+    enum class Result { Victory, Defeat, Draw };
+
+    BattleEndPopup(Result result, int stars = 0, int trophies = 0,
+                   std::string playerName = {}, std::string mapName = {})
+        : result_(result), stars_(stars), trophies_(trophies),
+          playerName_(std::move(playerName)), mapName_(std::move(mapName)) {}
+
+    bool isFullScreen() const override { return true; }
+
+    bool enter(PopupManager&, const PopupContext& ctx, std::string& error) override {
+        panel_ = canvas.addCentered(ctx.ui, "screen_area", 1, ctx.stage, 1, error,
+                                    0.0f, 0.0f);
+        if (!panel_ || !panel_->movieClip()) return false;
+        MovieClip* root = panel_->movieClip();
+
+        const char* outcomeTid = "TID_BATTLE_END_VICTORY";
+        const char* outcomeText = "VICTORY";
+        switch (result_) {
+            case Result::Defeat:  outcomeTid = "TID_BATTLE_END_DEFEAT";  outcomeText = "DEFEAT";  break;
+            case Result::Draw:    outcomeTid = "TID_BATTLE_END_DRAW";    outcomeText = "DRAW";    break;
+            default: break;
+        }
+        popupSetText(root, "result", popupLoc(outcomeTid, outcomeText), true);
+        popupSetText(root, "player_name_txt", playerName_.empty() ? popupAccountStateName() : playerName_, true);
+        popupSetText(root, "map_name_txt", mapName_.empty() ? "Map" : mapName_, true);
+        popupSetText(root, "points_txt", std::to_string(trophies_), true);
+        popupSetText(root, "play_again_button/txt",
+            popupLoc("TID_BATTLE_END_PLAY_AGAIN", "PLAY AGAIN"), true);
+        popupSetText(root, "return_home_button/txt",
+            popupLoc("TID_BATTLE_END_RETURN_HOME", "RETURN HOME"), true);
+        popupSetText(root, "proceed_button/txt",
+            popupLoc("TID_BATTLE_END_PROCEED", "PROCEED"), true);
+        return true;
+    }
+
+    bool onTap(PopupManager& manager, const PopupContext& ctx, float x, float y) override {
+        if (!panel_) return false;
+        if (canvas.hit(panel_, "play_again_button", x, y)) {
+            manager.pop(&ctx);
+            playAgain_ = true;
+            return true;
+        }
+        if (canvas.hit(panel_, "return_home_button", x, y) ||
+            canvas.hit(panel_, "proceed_button", x, y)) {
+            manager.pop(&ctx);
+            returnHome_ = true;
+            return true;
+        }
+        return false;
+    }
+
+    bool playAgain() const { return playAgain_; }
+    bool returnHome() const { return returnHome_; }
+
+private:
+    static std::string popupAccountStateName() {
+        return PopupAccountState::instance().formattedPlayerName();
+    }
+
+    Result result_ = Result::Victory;
+    int stars_ = 0;
+    int trophies_ = 0;
+    std::string playerName_;
+    std::string mapName_;
+    bool playAgain_ = false;
+    bool returnHome_ = false;
+    GUIContainer* panel_ = nullptr;
+};
+
 } // namespace
 
 std::unique_ptr<TitanPopup> createSocialOrModePopup(const PopupRequest& request) {
@@ -3317,6 +3491,24 @@ std::unique_ptr<TitanPopup> createSocialOrModePopup(const PopupRequest& request)
             return std::make_unique<LatencyInfoPopup>();
         case PopupKind::SupercellId:
             return std::make_unique<SupercellIdPopup>();
+        case PopupKind::WaitingPopup: {
+            bool playingAgain = !request.primaryParam.empty();
+            int maxPlayers = 0;
+            if (!request.secondaryParam.empty()) {
+                try { maxPlayers = std::stoi(request.secondaryParam); }
+                catch (...) { maxPlayers = 0; }
+            }
+            return std::make_unique<WaitingPopup>(
+                false, playingAgain, request.intParam, maxPlayers, false);
+        }
+        case PopupKind::BattleEnd: {
+            BattleEndPopup::Result result = BattleEndPopup::Result::Victory;
+            if (request.primaryParam == "defeat") result = BattleEndPopup::Result::Defeat;
+            else if (request.primaryParam == "draw") result = BattleEndPopup::Result::Draw;
+            return std::make_unique<BattleEndPopup>(
+                result, 0, request.intParam, std::string{},
+                request.secondaryParam);
+        }
         default:
             return nullptr;
     }

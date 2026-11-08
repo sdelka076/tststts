@@ -2988,6 +2988,24 @@ void GameStateManager::update(float deltaSeconds, bool splashPlaying,
             pendingState_ = StateId::Home;
             hasPendingState_ = true;
         }
+        if (battleScreen_->consumeBattleEnd() && popupManager_ && !popupManager_->isOpen()) {
+            PopupRequest request{PopupKind::BattleEnd};
+            request.primaryParam = battleScreen_->battleEndResult();
+            request.intParam = battleScreen_->battleEndTrophies();
+            if (popupManager_->open(request, popupContext())) {
+                battleEndPending_ = true;
+                __android_log_print(ANDROID_LOG_INFO, "BrawlClientv36",
+                    "Titan battle end popup opened result=%s trophies=%d",
+                    battleScreen_->battleEndResult().c_str(), battleScreen_->battleEndTrophies());
+            }
+        }
+        if (battleEndPending_ && popupManager_ && !popupManager_->isOpen()) {
+            battleEndPending_ = false;
+            pendingState_ = StateId::Home;
+            hasPendingState_ = true;
+            __android_log_print(ANDROID_LOG_INFO, "BrawlClientv36",
+                "Titan battle end popup closed, returning to Home");
+        }
     }
     if (hasPendingState_ && !splashPlaying && currentState_ != StateId::Init)
         changeToState(pendingState_, stage, playMusic);
