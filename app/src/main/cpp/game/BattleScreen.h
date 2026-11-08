@@ -196,8 +196,11 @@ private:
     // Bot brawlers: one skinned model instance per bot, spawned on map markers
     // '2'..'6'. They chase the player and shoot when in range.
     struct Bot {
+        enum class Type { Light, Medium, Heavy };
+        Type type = Type::Medium;
         std::string animation;
         int hitpoints = 3;
+        int maxHitpoints = 3;
         float elapsedSeconds = 0.0f;
         float x = 0.0f;
         float y = 0.0f;
@@ -208,6 +211,7 @@ private:
         float gadgetCharge_ = 0.0f; // 0.0..1.0 gadget charge
     };
     std::vector<Bot> bots_;
+    std::vector<Bot::Type> botSpawnTypes_;
 };
 
 }

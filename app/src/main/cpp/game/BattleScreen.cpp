@@ -324,8 +324,19 @@ bool BattleScreen::enter(const battle::OriginalBattleAssets& assets,
     }
 
     // --- Bots: collect all spawn positions from map markers '2'..'6' ---
+    // Marker type mapping: '2'=Light(1hp,fast), '3'=Medium(3hp,normal),
+    // '4'=Heavy(5hp,slow,big dmg), '5'=Medium, '6'=Heavy.
     botSpawnPositions_.clear();
+    botSpawnTypes_.clear();
     for (char marker = '2'; marker <= '6'; ++marker) {
+        Bot::Type botType = Bot::Type::Medium;
+        switch (marker) {
+            case '2': botType = Bot::Type::Light; break;
+            case '3': botType = Bot::Type::Medium; break;
+            case '4': botType = Bot::Type::Heavy; break;
+            case '5': botType = Bot::Type::Medium; break;
+            case '6': botType = Bot::Type::Heavy; break;
+        }
         for (std::size_t y = map_.height(); y > 0; --y) {
             const std::size_t row = y - 1;
             for (std::size_t x = 0; x < map_.width; ++x) {
@@ -333,6 +344,7 @@ bool BattleScreen::enter(const battle::OriginalBattleAssets& assets,
                     botSpawnPositions_.emplace_back(
                         static_cast<float>(x) + 0.5f,
                         static_cast<float>(row) + 0.5f);
+                    botSpawnTypes_.push_back(botType);
                 }
             }
         }
@@ -358,11 +370,33 @@ void BattleScreen::spawnBotWave(int count) {
     while (spawned < count && !botSpawnPositions_.empty()) {
         auto [bx, by] = botSpawnPositions_.back();
         botSpawnPositions_.pop_back();
+        auto botType = botSpawnTypes_.back();
+        botSpawnTypes_.pop_back();
         Bot bot;
         bot.x = bx;
         bot.y = by;
         bot.animation = "idle";
-        bot.hitpoints = 3;
+        bot.type = botType;
+        switch (botType) {
+            case Bot::Type::Light:
+                bot.hitpoints = 1;
+                bot.maxHitpoints = 1;
+                bot.moveSpeed_ = 3.5f; // fast
+                bot.superCharge_ = 0.3f; // charges super faster
+                break;
+            case Bot::Type::Medium:
+                bot.hitpoints = 3;
+                bot.maxHitpoints = 3;
+                bot.moveSpeed_ = 2.5f;
+                bot.superCharge_ = 0.0f;
+                break;
+            case Bot::Type::Heavy:
+                bot.hitpoints = 5;
+                bot.maxHitpoints = 5;
+                bot.moveSpeed_ = 1.5f; // slow
+                bot.superCharge_ = 0.0f;
+                break;
+        }
         bots_.push_back(bot);
         ++botsSpawned_;
         ++spawned;
@@ -441,6 +475,8 @@ void BattleScreen::resetMatchState() {
     botsEliminated_ = 0;
     currentWave_ = 0;
     waveTimer_ = 0.0f;
+    botSpawnPositions_.clear();
+    botSpawnTypes_.clear();
     for (auto& bot : bots_) {
         bot.shootTimer_ = 0.0f;
         bot.superCharge_ = 0.0f;
@@ -878,38 +914,50 @@ bool BattleScreen::update(float deltaSeconds) {
     }
 
     // --- Bot projectiles damage the player ---
-    if (!battleEnded_ && attackSystem_.checkHit(playerX_, playerY_, kHitRangeTiles)) {
-        if (--playerHitpoints_ <= 0) {
-            playerHitpoints_ = 0;
-            battleEnded_ = true;
-            battleEndResult_ = "defeat";
-            battleEndTrophies_ = 0;
-            __android_log_print(ANDROID_LOG_INFO, kTag,
-                "Titan player eliminated map=%s result=%s", map_.name.c_str(),
-                battleEndResult_.c_str());
-        } else {
-            __android_log_print(ANDROID_LOG_INFO, kTag,
-                "Titan player hit hp=%d", playerHitpoints_);
+    // Damage depends on bot type: Light=1, Medium=1, Heavy=2.
+    if (!battleEnded_) {
+        int botDmg = 0;
+        for (const auto& bot : bots_) {
+            if (bot.type == Bot::Type::Heavy) botDmg = 2;
+            else if (bot.type == Bot::Type::Medium) botDmg = std::max(botDmg, 1);
+            else botDmg = std::max(botDmg, 1);
+        }
+        if (botDmg > 0 && attackSystem_.checkHit(playerX_, playerY_, kHitRangeTiles)) {
+            playerHitpoints_ -= botDmg;
+            if (playerHitpoints_ <= 0) {
+                playerHitpoints_ = 0;
+                battleEnded_ = true;
+                battleEndResult_ = "defeat";
+                battleEndTrophies_ = 0;
+                __android_log_print(ANDROID_LOG_INFO, kTag,
+                    "Titan player eliminated by bot projectile map=%s result=%s dmg=%d",
+                    map_.name.c_str(), battleEndResult_.c_str(), botDmg);
+            } else {
+                __android_log_print(ANDROID_LOG_INFO, kTag,
+                    "Titan player hit by bot projectile hp=%d dmg=%d", playerHitpoints_, botDmg);
+            }
         }
     }
 
     // Bots also deal contact damage when they touch the player.
+    // Damage depends on bot type: Light=1, Medium=1, Heavy=2.
     if (!battleEnded_) {
         for (const auto& bot : bots_) {
             if (std::hypot(bot.x - playerX_, bot.y - playerY_) < 0.6f) {
-                playerHitpoints_ -= 1;
+                int contactDmg = (bot.type == Bot::Type::Heavy) ? 2 : 1;
+                playerHitpoints_ -= contactDmg;
                 if (playerHitpoints_ <= 0) {
                     playerHitpoints_ = 0;
                     battleEnded_ = true;
                     battleEndResult_ = "defeat";
                     battleEndTrophies_ = 0;
                     __android_log_print(ANDROID_LOG_INFO, kTag,
-                        "Titan player eliminated by bot contact map=%s result=%s",
-                        map_.name.c_str(), battleEndResult_.c_str());
+                        "Titan player eliminated by bot contact map=%s result=%s dmg=%d",
+                        map_.name.c_str(), battleEndResult_.c_str(), contactDmg);
                     break;
                 }
                 __android_log_print(ANDROID_LOG_INFO, kTag,
-                    "Titan player hit by bot hp=%d", playerHitpoints_);
+                    "Titan player hit by bot hp=%d dmg=%d", playerHitpoints_, contactDmg);
             }
         }
     }
@@ -1168,11 +1216,18 @@ bool BattleScreen::render(const Stage& stage, float deltaSeconds,
         const auto origin = project(0.0f, 0.0f);
         const float scaleX = (right[0] - origin[0]) / barWidthTiles;
         for (const auto& bot : bots_) {
-            const float hpPercent = static_cast<float>(bot.hitpoints) / 3.0f;
+            const float hpPercent = static_cast<float>(bot.hitpoints) / static_cast<float>(bot.maxHitpoints);
             const auto pos = project(bot.x * titan::battle::kLogicUnitsPerTile, -bot.y * titan::battle::kLogicUnitsPerTile);
             const float barW = barWidthTiles * scaleX;
             const float barX = pos[0] - barW * 0.5f;
             const float barY = pos[1] - 24.0f; // above bot head
+            // Color by bot type: Light=yellow, Medium=green, Heavy=red
+            float fgR = 0.0f, fgG = 0.8f, fgB = 0.0f;
+            switch (bot.type) {
+                case Bot::Type::Light: fgR = 0.9f; fgG = 0.9f; fgB = 0.1f; break;
+                case Bot::Type::Medium: fgR = 0.1f; fgG = 0.8f; fgB = 0.1f; break;
+                case Bot::Type::Heavy: fgR = 0.9f; fgG = 0.1f; fgB = 0.1f; break;
+            }
             // Background (dark red)
             std::vector<Shape::Vertex> bgVerts = {
                 {barX, barY - barHeight, 0, 0, 0.4f, 0.0f, 0.0f, 1.0f, 0, 0, 0},
@@ -1181,14 +1236,14 @@ bool BattleScreen::render(const Stage& stage, float deltaSeconds,
                 {barX, barY, 0, 0, 0.4f, 0.0f, 0.0f, 1.0f, 0, 0, 0},
             };
             submit(7, 0, bgVerts);
-            // Foreground (green, scaled by HP)
+            // Foreground (colored by type, scaled by HP)
             const float hpW = barW * hpPercent;
             if (hpW > 1.0f) {
                 std::vector<Shape::Vertex> fgVerts = {
-                    {barX, barY - barHeight, 0, 0, 0.0f, 0.8f, 0.0f, 1.0f, 0, 0, 0},
-                    {barX + hpW, barY - barHeight, 0, 0, 0.0f, 0.8f, 0.0f, 1.0f, 0, 0, 0},
-                    {barX + hpW, barY, 0, 0, 0.0f, 0.8f, 0.0f, 1.0f, 0, 0, 0},
-                    {barX, barY, 0, 0, 0.0f, 0.8f, 0.0f, 1.0f, 0, 0, 0},
+                    {barX, barY - barHeight, 0, 0, fgR, fgG, fgB, 1.0f, 0, 0, 0},
+                    {barX + hpW, barY - barHeight, 0, 0, fgR, fgG, fgB, 1.0f, 0, 0, 0},
+                    {barX + hpW, barY, 0, 0, fgR, fgG, fgB, 1.0f, 0, 0, 0},
+                    {barX, barY, 0, 0, fgR, fgG, fgB, 1.0f, 0, 0, 0},
                 };
                 submit(7, 0, fgVerts);
             }
