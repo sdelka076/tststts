@@ -1112,7 +1112,6 @@ bool BattleScreen::update(float deltaSeconds) {
     if (!bots_.empty() && !battleEnded_) {
         constexpr float kChaseRangeTiles = 8.0f; // cells: bots start chasing within this range
         for (auto& bot : bots_) {
-            bot.elapsedSeconds += delta; // animate bot model
             const float dx = playerX_ - bot.x;
             const float dy = playerY_ - bot.y;
             const float dist = std::hypot(dx, dy);
@@ -1630,10 +1629,6 @@ bool BattleScreen::render(const Stage& stage, float deltaSeconds,
         !modeUi_.render(stage, deltaSeconds, submit, font, textDraw, pointSize)) return false;
     if (!attackSystem_.render(stage, camera_, deltaSeconds, submit, font,
                               textDraw, pointSize)) return false;
-    // --- World: map, shadows, items, face eyes ---
-    if (!renderWorld(stage.logicalWidth(), stage.logicalHeight())) return false;
-    // --- Models: player + bots skinned meshes ---
-    if (!renderModel(stage.logicalWidth(), stage.logicalHeight())) return false;
     // --- Bot HP bars above each bot ---
     if (!bots_.empty()) {
         const auto& m = camera_.viewProjection;
