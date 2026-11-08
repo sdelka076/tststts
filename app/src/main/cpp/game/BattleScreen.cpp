@@ -400,6 +400,10 @@ void BattleScreen::spawnBotWave(int count) {
         botSpawnPositions_.pop_back();
         auto botType = botSpawnTypes_.back();
         botSpawnTypes_.pop_back();
+        // Не спавним бота слишком близко к игроку (минимум 2 клетки).
+        if (std::hypot(bx - playerX_, by - playerY_) < 2.0f) {
+            continue;
+        }
         // Every 5th wave: boss instead of normal bot.
         if (currentWave_ % 5 == 0 && spawned == 0 && !botSpawnPositions_.empty()) {
             botType = Bot::Type::Boss;
