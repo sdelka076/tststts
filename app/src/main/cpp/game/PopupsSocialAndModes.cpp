@@ -3361,10 +3361,14 @@ public:
 
     BattleEndPopup(Result result, int stars = 0, int trophies = 0,
                    std::string playerName = {}, std::string mapName = {},
-                   bool mvp = false, std::string mvpHero = {})
+                   bool mvp = false, std::string mvpHero = {},
+                   int score = 0, int botsKilled = 0, int waveReached = 0,
+                   int damageDealt = 0)
         : result_(result), stars_(stars), trophies_(trophies),
           playerName_(std::move(playerName)), mapName_(std::move(mapName)),
-          mvp_(mvp), mvpHero_(std::move(mvpHero)) {}
+          mvp_(mvp), mvpHero_(std::move(mvpHero)),
+          score_(score), botsKilled_(botsKilled), waveReached_(waveReached),
+          damageDealt_(damageDealt) {}
 
     bool isFullScreen() const override { return true; }
 
@@ -3402,6 +3406,15 @@ public:
         } else {
             popupHide(root, {"mvp_container", "mvp_hero_txt"});
         }
+        // Battle statistics.
+        if (auto* score = popupFindText(root, "score_txt"))
+            popupSetText(root, "score_txt", std::to_string(score_), true);
+        if (auto* kills = popupFindText(root, "bots_killed_txt"))
+            popupSetText(root, "bots_killed_txt", std::to_string(botsKilled_), true);
+        if (auto* wave = popupFindText(root, "wave_txt"))
+            popupSetText(root, "wave_txt", std::to_string(waveReached_), true);
+        if (auto* dmg = popupFindText(root, "damage_txt"))
+            popupSetText(root, "damage_txt", std::to_string(damageDealt_), true);
         // Rank-up container (best-effort: only shown in ranked battles authored
         // with the clip). Hidden by default for offline battles.
         if (MovieClip* rankUp = popupFindClip(root, "rank_up_container"))
@@ -3442,6 +3455,10 @@ private:
     Result result_ = Result::Victory;
     int stars_ = 0;
     int trophies_ = 0;
+    int score_ = 0;
+    int botsKilled_ = 0;
+    int waveReached_ = 0;
+    int damageDealt_ = 0;
     std::string playerName_;
     std::string mapName_;
     bool mvp_ = false;
@@ -3552,7 +3569,9 @@ std::unique_ptr<TitanPopup> createSocialOrModePopup(const PopupRequest& request)
                 catch (...) { mvp = false; }
             }
             return std::make_unique<BattleEndPopup>(
-                result, stars, request.intParam, std::string{}, std::string{}, mvp, request.quaternaryParam);
+                result, stars, request.intParam, std::string{}, std::string{}, mvp,
+                request.quaternaryParam, request.battleScore, request.battleBotsKilled,
+                request.battleWaveReached, request.battleDamageDealt);
         }
         default:
             return nullptr;

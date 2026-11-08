@@ -84,6 +84,10 @@ struct PopupRequest {
     int intParam = 0;
     std::string tertiaryParam;
     std::string quaternaryParam;
+    int battleScore = 0;
+    int battleBotsKilled = 0;
+    int battleWaveReached = 0;
+    int battleDamageDealt = 0;
 
     PopupRequest() = default;
     PopupRequest(PopupKind kindValue) : kind(kindValue) {} // NOLINT: implicit by design

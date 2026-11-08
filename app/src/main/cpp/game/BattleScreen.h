@@ -195,6 +195,10 @@ private:
         return botsKilledByPlayer_ > botsKilledByZones;
     }
     std::string mvpHeroName() const { return playerName_; }
+    int battleScore() const { return score_; }
+    int battleBotsKilled() const { return botsEliminated_; }
+    int battleWaveReached() const { return currentWave_; }
+    int battleDamageDealt() const { return playerDamageDealt_; }
     // Волновой спавн: все позиции маркеров '2'..'6', выпускаются порциями.
     std::vector<std::pair<float, float>> botSpawnPositions_;
     int currentWave_ = 0;

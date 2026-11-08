@@ -2998,6 +2998,11 @@ void GameStateManager::update(float deltaSeconds, bool splashPlaying,
             // MVP info.
             request.tertiaryParam = battleScreen_->isPlayerMVP() ? "1" : "0";
             request.quaternaryParam = battleScreen_->mvpHeroName();
+            // Battle statistics.
+            request.battleScore = battleScreen_->battleScore();
+            request.battleBotsKilled = battleScreen_->battleBotsKilled();
+            request.battleWaveReached = battleScreen_->battleWaveReached();
+            request.battleDamageDealt = battleScreen_->battleDamageDealt();
             if (popupManager_->open(request, popupContext())) {
                 battleEndPending_ = true;
                 __android_log_print(ANDROID_LOG_INFO, "BrawlClientv36",
