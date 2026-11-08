@@ -3546,8 +3546,13 @@ std::unique_ptr<TitanPopup> createSocialOrModePopup(const PopupRequest& request)
                 try { stars = std::stoi(request.secondaryParam); }
                 catch (...) { stars = 0; }
             }
+            bool mvp = false;
+            if (!request.tertiaryParam.empty()) {
+                try { mvp = std::stoi(request.tertiaryParam) != 0; }
+                catch (...) { mvp = false; }
+            }
             return std::make_unique<BattleEndPopup>(
-                result, stars, request.intParam, std::string{}, std::string{});
+                result, stars, request.intParam, std::string{}, std::string{}, mvp, request.quaternaryParam);
         }
         default:
             return nullptr;

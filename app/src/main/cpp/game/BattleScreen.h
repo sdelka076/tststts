@@ -186,6 +186,12 @@ private:
     float damageFlashAlpha_ = 0.0f; // красная вспышка при уроне игрока, затухает
     int playerDamageDealt_ = 0; // урон, нанесенный игроком ботам
     int botsKilledByPlayer_ = 0; // ботов, убитых игроком (не зонами)
+    // MVP: player is MVP if they killed more bots than zones eliminated.
+    bool isPlayerMVP() const {
+        int botsKilledByZones = botsEliminated_ - botsKilledByPlayer_;
+        return botsKilledByPlayer_ > botsKilledByZones;
+    }
+    std::string mvpHeroName() const { return playerName_; }
     // Волновой спавн: все позиции маркеров '2'..'6', выпускаются порциями.
     std::vector<std::pair<float, float>> botSpawnPositions_;
     int currentWave_ = 0;

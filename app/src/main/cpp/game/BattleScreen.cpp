@@ -506,6 +506,8 @@ void BattleScreen::resetMatchState() {
     score_ = 0;
     comboCount_ = 0;
     comboTimer_ = 0.0f;
+    playerDamageDealt_ = 0;
+    botsKilledByPlayer_ = 0;
     currentWave_ = 0;
     waveTimer_ = 0.0f;
     botSpawnPositions_.clear();

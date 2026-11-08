@@ -2995,6 +2995,9 @@ void GameStateManager::update(float deltaSeconds, bool splashPlaying,
             // Stars: 3 for victory, 0 for defeat.
             int stars = (battleScreen_->battleEndResult() == "victory") ? 3 : 0;
             request.secondaryParam = std::to_string(stars);
+            // MVP info.
+            request.tertiaryParam = battleScreen_->isPlayerMVP() ? "1" : "0";
+            request.quaternaryParam = battleScreen_->mvpHeroName();
             if (popupManager_->open(request, popupContext())) {
                 battleEndPending_ = true;
                 __android_log_print(ANDROID_LOG_INFO, "BrawlClientv36",
