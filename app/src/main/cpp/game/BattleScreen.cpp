@@ -942,6 +942,7 @@ bool BattleScreen::update(float deltaSeconds) {
                     ++botsEliminated_;
                     ++botsKilledByPlayer_;
                     playerDamageDealt_ += 3; // один выстрел = 3 урона
+                    triggerVoice("death");
                     // Комбо: увеличиваем счетчик при быстрых устранениях.
                     comboTimer_ = 2.0f; // комбо живет 2 секунды
                     ++comboCount_;
@@ -973,6 +974,7 @@ bool BattleScreen::update(float deltaSeconds) {
                 } else {
                     __android_log_print(ANDROID_LOG_INFO, kTag,
                         "Titan bot hit at (%.2f,%.2f) hp=%d", it->x, it->y, it->hitpoints);
+                    triggerVoice("takedamage");
                     // Эффект попадания пули.
                     BotHitEffect he;
                     he.x = it->x;
@@ -1002,6 +1004,7 @@ bool BattleScreen::update(float deltaSeconds) {
         playerSuperUsed_ = true;
         playerSuperCharge_ = 0.0f;
         playerSuperReady_ = false;
+        triggerVoice("useulti");
         constexpr float kPlayerSuperRadiusTiles = 3.5f;
         constexpr int kPlayerSuperDamage = 999; // one-shot bots in range
         int superHits = 0;
@@ -1080,6 +1083,7 @@ bool BattleScreen::update(float deltaSeconds) {
                 // Super attack: AoE blast around the bot, heavy damage to player.
                 bot.superCharge_ = 0.0f;
                 bot.shootTimer_ = 0.0f;
+                triggerVoice("useulti");
                 const float dist = std::hypot(bot.x - playerX_, bot.y - playerY_);
                 if (dist < kSuperRadiusTiles) {
                     playerHitpoints_ -= 2;
@@ -1140,11 +1144,13 @@ bool BattleScreen::update(float deltaSeconds) {
         if (botDmg > 0 && attackSystem_.checkHit(playerX_, playerY_, kHitRangeTiles)) {
             playerHitpoints_ -= botDmg;
             damageFlashAlpha_ = 1.0f;
+            triggerVoice("takedamage");
             if (playerHitpoints_ <= 0) {
                 playerHitpoints_ = 0;
                 battleEnded_ = true;
                 battleEndResult_ = "defeat";
                 battleEndTrophies_ = 0;
+                triggerVoice("death");
                 __android_log_print(ANDROID_LOG_INFO, kTag,
                     "Titan player eliminated by bot projectile map=%s result=%s dmg=%d",
                     map_.name.c_str(), battleEndResult_.c_str(), botDmg);
@@ -1163,6 +1169,7 @@ bool BattleScreen::update(float deltaSeconds) {
                 int contactDmg = (bot.type == Bot::Type::Boss) ? 3 : (bot.type == Bot::Type::Heavy) ? 2 : 1;
                 playerHitpoints_ -= contactDmg;
                 damageFlashAlpha_ = 1.0f;
+                triggerVoice("takedamage");
                 if (playerHitpoints_ <= 0) {
                     playerHitpoints_ = 0;
                     battleEnded_ = true;
