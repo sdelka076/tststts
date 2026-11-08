@@ -923,6 +923,8 @@ bool BattleScreen::update(float deltaSeconds) {
             if (attackSystem_.checkHit(it->x, it->y, kHitRangeTiles)) {
                 if (--it->hitpoints <= 0) {
                     ++botsEliminated_;
+                    ++botsKilledByPlayer_;
+                    playerDamageDealt_ += 3; // один выстрел = 3 урона
                     // Комбо: увеличиваем счетчик при быстрых устранениях.
                     comboTimer_ = 2.0f; // комбо живет 2 секунды
                     ++comboCount_;
@@ -1608,6 +1610,30 @@ bool BattleScreen::render(const Stage& stage, float deltaSeconds,
                 submit(7, 0, zoneVerts);
             }
         }
+    }
+    // --- Wave / score HUD (top left) ---
+    if (!battleEnded_) {
+        const float hudW = 160.0f;
+        const float hudH = 30.0f;
+        const float hudX = 20.0f;
+        const float hudY = 20.0f;
+        // Wave indicator background
+        std::vector<Shape::Vertex> waveBg = {
+            {hudX, hudY, 0, 0, 0.2f, 0.2f, 0.3f, 0.8f, 0, 0, 0},
+            {hudX + hudW, hudY, 0, 0, 0.2f, 0.2f, 0.3f, 0.8f, 0, 0, 0},
+            {hudX + hudW, hudY + hudH, 0, 0, 0.2f, 0.2f, 0.3f, 0.8f, 0, 0, 0},
+            {hudX, hudY + hudH, 0, 0, 0.2f, 0.2f, 0.3f, 0.8f, 0, 0, 0},
+        };
+        submit(7, 0, waveBg);
+        // Score indicator background
+        const float scoreY = hudY + hudH + 5.0f;
+        std::vector<Shape::Vertex> scoreBg = {
+            {hudX, scoreY, 0, 0, 0.2f, 0.2f, 0.3f, 0.8f, 0, 0, 0},
+            {hudX + hudW, scoreY, 0, 0, 0.2f, 0.2f, 0.3f, 0.8f, 0, 0, 0},
+            {hudX + hudW, scoreY + hudH, 0, 0, 0.2f, 0.2f, 0.3f, 0.8f, 0, 0, 0},
+            {hudX, scoreY + hudH, 0, 0, 0.2f, 0.2f, 0.3f, 0.8f, 0, 0, 0},
+        };
+        submit(7, 0, scoreBg);
     }
     // --- Player super charge indicator (bottom center) ---
     if (playerSuperCharge_ > 0.0f) {
