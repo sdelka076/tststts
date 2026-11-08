@@ -3385,6 +3385,15 @@ public:
         popupSetText(root, "player_name_txt", playerName_.empty() ? popupAccountStateName() : playerName_, true);
         popupSetText(root, "map_name_txt", mapName_.empty() ? "Map" : mapName_, true);
         popupSetText(root, "points_txt", std::to_string(trophies_), true);
+        // Stars: 1-3 based on result and bot eliminations.
+        std::string starsText;
+        for (int s = 0; s < stars_; ++s) starsText += "★";
+        for (int s = stars_; s < 3; ++s) starsText += "☆";
+        if (stars_ > 0) {
+            popupSetText(root, "stars_txt", starsText, true);
+        } else {
+            popupHide(root, {"stars_txt"});
+        }
         if (mvp_) {
             popupSetText(root, "mvp_label", popupLoc("TID_BATTLE_END_GAIN_LABEL_MVP", "MVP"), true);
             if (auto* hero = popupFindClip(root, "mvp_container")) hero->setVisible(true);
@@ -3532,9 +3541,13 @@ std::unique_ptr<TitanPopup> createSocialOrModePopup(const PopupRequest& request)
             BattleEndPopup::Result result = BattleEndPopup::Result::Victory;
             if (request.primaryParam == "defeat") result = BattleEndPopup::Result::Defeat;
             else if (request.primaryParam == "draw") result = BattleEndPopup::Result::Draw;
+            int stars = 0;
+            if (!request.secondaryParam.empty()) {
+                try { stars = std::stoi(request.secondaryParam); }
+                catch (...) { stars = 0; }
+            }
             return std::make_unique<BattleEndPopup>(
-                result, 0, request.intParam, std::string{},
-                request.secondaryParam);
+                result, stars, request.intParam, std::string{}, std::string{});
         }
         default:
             return nullptr;

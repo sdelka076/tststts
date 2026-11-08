@@ -2992,19 +2992,40 @@ void GameStateManager::update(float deltaSeconds, bool splashPlaying,
             PopupRequest request{PopupKind::BattleEnd};
             request.primaryParam = battleScreen_->battleEndResult();
             request.intParam = battleScreen_->battleEndTrophies();
+            // Stars: 3 for victory, 0 for defeat.
+            int stars = (battleScreen_->battleEndResult() == "victory") ? 3 : 0;
+            request.secondaryParam = std::to_string(stars);
             if (popupManager_->open(request, popupContext())) {
                 battleEndPending_ = true;
                 __android_log_print(ANDROID_LOG_INFO, "BrawlClientv36",
-                    "Titan battle end popup opened result=%s trophies=%d",
-                    battleScreen_->battleEndResult().c_str(), battleScreen_->battleEndTrophies());
+                    "Titan battle end popup opened result=%s trophies=%d stars=%d",
+                    battleScreen_->battleEndResult().c_str(), battleScreen_->battleEndTrophies(), stars);
             }
         }
         if (battleEndPending_ && popupManager_ && !popupManager_->isOpen()) {
             battleEndPending_ = false;
+            // Record the battle in the battle log before returning home.
+            auto& acc = PopupAccountState::instance();
+            BattleLogRecord rec;
+            rec.modeName = selectedEventMode_.empty() ? "Showdown" : selectedEventMode_;
+            rec.modeTid = selectedEventMode_.empty() ? "TID_MODE_SHOWDOWN" : selectedEventMode_;
+            rec.mapName = selectedHomeLocation_.name;
+            rec.mapTid = selectedHomeLocation_.tid;
+            rec.timeAgo = "Just now";
+            rec.result = (battleScreen_->battleEndResult() == "victory") ? 0 : 1;
+            rec.trophyDelta = battleScreen_->battleEndTrophies();
+            rec.durationText = "1:48";
+            rec.playerNames[0] = acc.formattedPlayerName();
+            rec.heroIcons[0] = "brawler_icon_01";
+            rec.mvpIndex = 0;
+            acc.battleLog.push_back(rec);
+            if (acc.battleLog.size() > 20) acc.battleLog.erase(acc.battleLog.begin());
+            ++acc.revision;
+
             pendingState_ = StateId::Home;
             hasPendingState_ = true;
             __android_log_print(ANDROID_LOG_INFO, "BrawlClientv36",
-                "Titan battle end popup closed, returning to Home");
+                "Titan battle end popup closed, battle logged, returning to Home");
         }
     }
     if (hasPendingState_ && !splashPlaying && currentState_ != StateId::Init)
