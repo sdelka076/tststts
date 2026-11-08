@@ -1118,6 +1118,48 @@ bool BattleScreen::render(const Stage& stage, float deltaSeconds,
         !modeUi_.render(stage, deltaSeconds, submit, font, textDraw, pointSize)) return false;
     if (!attackSystem_.render(stage, camera_, deltaSeconds, submit, font,
                               textDraw, pointSize)) return false;
+    // --- Bot HP bars above each bot ---
+    if (!bots_.empty()) {
+        const auto& m = camera_.viewProjection;
+        const auto project = [&](float wx, float wy) {
+            const float denominator = m[3] * wx + m[7] * wy + m[15];
+            return std::array<float, 2>{
+                ((m[0] * wx + m[4] * wy + m[12]) / denominator + 1.0f) * stage.logicalWidth() * 0.5f,
+                (1.0f - (m[1] * wx + m[5] * wy + m[13]) / denominator) * stage.logicalHeight() * 0.5f};
+        };
+        const std::array<std::uint8_t, 7> white{255, 255, 255, 255, 0, 0, 0};
+        const float barHeight = 6.0f;
+        const float barWidthTiles = 1.0f;
+        const auto right = project(barWidthTiles * 0.5f * titan::battle::kLogicUnitsPerTile, 0.0f);
+        const auto origin = project(0.0f, 0.0f);
+        const float scaleX = (right[0] - origin[0]) / barWidthTiles;
+        for (const auto& bot : bots_) {
+            const float hpPercent = static_cast<float>(bot.hitpoints) / 3.0f;
+            const auto pos = project(bot.x * titan::battle::kLogicUnitsPerTile, -bot.y * titan::battle::kLogicUnitsPerTile);
+            const float barW = barWidthTiles * scaleX;
+            const float barX = pos[0] - barW * 0.5f;
+            const float barY = pos[1] - 24.0f; // above bot head
+            // Background (dark red)
+            std::vector<Shape::Vertex> bgVerts = {
+                {barX, barY - barHeight, 0, 0, 0.4f, 0.0f, 0.0f, 1.0f, 0, 0, 0},
+                {barX + barW, barY - barHeight, 0, 0, 0.4f, 0.0f, 0.0f, 1.0f, 0, 0, 0},
+                {barX + barW, barY, 0, 0, 0.4f, 0.0f, 0.0f, 1.0f, 0, 0, 0},
+                {barX, barY, 0, 0, 0.4f, 0.0f, 0.0f, 1.0f, 0, 0, 0},
+            };
+            submit(7, 0, bgVerts);
+            // Foreground (green, scaled by HP)
+            const float hpW = barW * hpPercent;
+            if (hpW > 1.0f) {
+                std::vector<Shape::Vertex> fgVerts = {
+                    {barX, barY - barHeight, 0, 0, 0.0f, 0.8f, 0.0f, 1.0f, 0, 0, 0},
+                    {barX + hpW, barY - barHeight, 0, 0, 0.0f, 0.8f, 0.0f, 1.0f, 0, 0, 0},
+                    {barX + hpW, barY, 0, 0, 0.0f, 0.8f, 0.0f, 1.0f, 0, 0, 0},
+                    {barX, barY, 0, 0, 0.0f, 0.8f, 0.0f, 1.0f, 0, 0, 0},
+                };
+                submit(7, 0, fgVerts);
+            }
+        }
+    }
     const bool moving = std::any_of(pointers_.begin(), pointers_.end(), [](const auto& entry) {
         return entry.second.control == 2;
     });
