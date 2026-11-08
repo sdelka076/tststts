@@ -413,38 +413,33 @@ void BattleScreen::spawnBotWave(int count) {
         bot.y = by;
         bot.animation = "idle";
         bot.type = botType;
-        // Применяем волновое масштабирование к базовым характеристикам.
-        int baseHp = 0;
-        float baseSpeed = 0.0f;
-        float baseSuperCharge = 0.0f;
+        // Базовые характеристики по типу бота (как в LogicCharacterData CSV).
         switch (botType) {
             case Bot::Type::Light:
-                baseHp = 1;
-                baseSpeed = 3.5f;
-                baseSuperCharge = 0.3f;
+                bot.hitpoints = 1;
+                bot.maxHitpoints = 1;
+                bot.moveSpeed_ = 3.5f; // fast
+                bot.superCharge_ = 0.3f; // charges super faster
                 break;
             case Bot::Type::Medium:
-                baseHp = 3;
-                baseSpeed = 2.5f;
-                baseSuperCharge = 0.0f;
+                bot.hitpoints = 3;
+                bot.maxHitpoints = 3;
+                bot.moveSpeed_ = 2.5f;
+                bot.superCharge_ = 0.0f;
                 break;
             case Bot::Type::Heavy:
-                baseHp = 5;
-                baseSpeed = 1.5f;
-                baseSuperCharge = 0.0f;
+                bot.hitpoints = 5;
+                bot.maxHitpoints = 5;
+                bot.moveSpeed_ = 1.5f; // slow
+                bot.superCharge_ = 0.0f;
                 break;
             case Bot::Type::Boss:
-                baseHp = 20;
-                baseSpeed = 2.0f;
-                baseSuperCharge = 0.0f;
+                bot.hitpoints = 20;
+                bot.maxHitpoints = 20;
+                bot.moveSpeed_ = 2.0f; // slower but tanky
+                bot.superCharge_ = 0.0f;
                 break;
         }
-        bot.hitpoints = baseHp * waveHpMultiplier_;
-        bot.maxHitpoints = bot.hitpoints;
-        bot.moveSpeed_ = baseSpeed * (1.0f + 0.1f * (currentWave_ - 1)); // +10% скорости за волну
-        bot.superCharge_ = baseSuperCharge;
-        // Заряд супер быстрее с каждой волной.
-        bot.superCharge_ = std::min(1.0f, bot.superCharge_ + 0.05f * (currentWave_ - 1));
         bots_.push_back(bot);
         ++botsSpawned_;
         ++spawned;
@@ -531,13 +526,11 @@ void BattleScreen::resetMatchState() {
     botsKilledByPlayer_ = 0;
     paused_ = false;
     currentWave_ = 0;
-    waveHpMultiplier_ = 1;
-    waveDamageMultiplier_ = 1.0f;
-    waveSuperChargeRateMultiplier_ = 1.0f;
     waveTimer_ = 0.0f;
     deathFadeAlpha_ = 0.0f;
     screenShake_ = 0.0f;
     botSuperWarning_ = 0.0f;
+    damageNumbers_.clear();
     botSpawnPositions_.clear();
     botSpawnTypes_.clear();
     itemRespawnQueue_.clear();
@@ -670,16 +663,12 @@ bool BattleScreen::update(float deltaSeconds) {
         waveTimer_ += delta;
         if (waveTimer_ >= 5.0f) { // 5 seconds between waves
             ++currentWave_;
-            // Волновое масштабирование: боты становятся сильнее с каждой волной.
-            waveHpMultiplier_ = 1 + currentWave_ / 3;          // +1 HP каждые 3 волны
-            waveDamageMultiplier_ = 1.0f + 0.2f * currentWave_; // +20% урона за волну
-            waveSuperChargeRateMultiplier_ = 1.0f + 0.1f * currentWave_; // +10% скорости заряда супер за волну
             int waveSize = currentWave_; // wave 1 = 1 bot, wave 2 = 2 bots, etc.
             spawnBotWave(waveSize);
             waveTimer_ = 0.0f;
             __android_log_print(ANDROID_LOG_INFO, kTag,
-                "Titan wave %d scaling: hp=%dx dmg=%.1fx super=%.1fx",
-                currentWave_, waveHpMultiplier_, waveDamageMultiplier_, waveSuperChargeRateMultiplier_);
+                "Titan wave %d spawned %d bots (remaining=%zu)",
+                currentWave_, waveSize, botSpawnPositions_.size());
         }
     }
 
@@ -991,8 +980,15 @@ bool BattleScreen::update(float deltaSeconds) {
                         case Bot::Type::Heavy: basePoints = 500; break;
                         case Bot::Type::Boss: basePoints = 2000; break;
                     }
-                    int points = basePoints * std::min(comboCount_, 5) * waveHpMultiplier_;
+                    int points = basePoints * std::min(comboCount_, 5);
                     score_ += points;
+                    // Показ числа урона над убитым ботом (псевдокод L: showDamageNumber).
+                    DamageNumber dn;
+                    dn.x = it->x;
+                    dn.y = it->y - 1.0f;
+                    dn.amount = 3;
+                    dn.timer = 1.0f;
+                    damageNumbers_.push_back(dn);
                     // Взрыв при уничтожении бота.
                     BotExplosion ex;
                     ex.x = it->x;
@@ -1014,6 +1010,13 @@ bool BattleScreen::update(float deltaSeconds) {
                     he.y = it->y;
                     he.timer = 0.15f;
                     botHitEffects_.push_back(he);
+                    // Показ числа урона над ботом (псевдокод L: showDamageNumber).
+                    DamageNumber dn;
+                    dn.x = it->x;
+                    dn.y = it->y - 1.0f;
+                    dn.amount = 3;
+                    dn.timer = 1.0f;
+                    damageNumbers_.push_back(dn);
                     ++it;
                 }
                 // Заряд супер игрока за попадание (около 3 попаданий = полный заряд).
@@ -1039,13 +1042,11 @@ bool BattleScreen::update(float deltaSeconds) {
         playerSuperReady_ = false;
         triggerVoice("useulti");
         constexpr float kPlayerSuperRadiusTiles = 3.5f;
-        constexpr int kPlayerSuperDamage = 999; // base damage, reduced by wave HP multiplier
-        int superDamage = kPlayerSuperDamage / waveHpMultiplier_;
-        if (superDamage < 1) superDamage = 1;
+        constexpr int kPlayerSuperDamage = 999; // one-shot bots in range
         int superHits = 0;
         for (auto& bot : bots_) {
             if (std::hypot(bot.x - playerX_, bot.y - playerY_) < kPlayerSuperRadiusTiles) {
-                bot.hitpoints -= superDamage;
+                bot.hitpoints -= kPlayerSuperDamage;
                 // Комбо за супер-взрыв.
                 comboTimer_ = 2.0f;
                 ++comboCount_;
@@ -1056,7 +1057,7 @@ bool BattleScreen::update(float deltaSeconds) {
                     case Bot::Type::Heavy: basePoints = 500; break;
                     case Bot::Type::Boss: basePoints = 2000; break;
                 }
-                int points = basePoints * std::min(comboCount_, 5) * waveHpMultiplier_;
+                int points = basePoints * std::min(comboCount_, 5);
                 score_ += points;
                 // Взрыв супер-атаки.
                 BotExplosion ex;
@@ -1105,7 +1106,7 @@ bool BattleScreen::update(float deltaSeconds) {
         constexpr float kSuperRadiusTiles = 2.5f;     // super blast radius
         for (auto& bot : bots_) {
             bot.shootTimer_ += delta;
-            bot.superCharge_ = std::min(1.0f, bot.superCharge_ + kSuperChargeRate * waveSuperChargeRateMultiplier_ * delta);
+            bot.superCharge_ = std::min(1.0f, bot.superCharge_ + kSuperChargeRate * delta);
             // Fire interval by type: Light=0.8s, Medium=1.2s, Heavy=1.6s
             float botFireInterval = 1.2f;
             switch (bot.type) {
@@ -1122,8 +1123,15 @@ bool BattleScreen::update(float deltaSeconds) {
                 botSuperWarning_ = 0.8f; // show warning for 0.8 seconds
                 const float dist = std::hypot(bot.x - playerX_, bot.y - playerY_);
                 if (dist < kSuperRadiusTiles) {
-                    int superDmg = static_cast<int>(std::ceil(2.0f * waveDamageMultiplier_));
+                    int superDmg = 2;
                     playerHitpoints_ -= superDmg;
+                    // Показ числа урона над игроком (псевдокод L: showDamageNumber).
+                    DamageNumber dn;
+                    dn.x = playerX_;
+                    dn.y = playerY_ - 1.0f;
+                    dn.amount = superDmg;
+                    dn.timer = 1.0f;
+                    damageNumbers_.push_back(dn);
                     screenShake_ = 0.4f;
                     if (playerHitpoints_ <= 0) {
                         playerHitpoints_ = 0;
@@ -1178,11 +1186,18 @@ bool BattleScreen::update(float deltaSeconds) {
             else if (bot.type == Bot::Type::Heavy) baseDmg = 2;
             else if (bot.type == Bot::Type::Medium) baseDmg = 1;
             else baseDmg = 1;
-            botDmg = std::max(botDmg, static_cast<int>(std::ceil(baseDmg * waveDamageMultiplier_)));
+            botDmg = std::max(botDmg, baseDmg);
         }
         // Boss deals 3 damage, Heavy 2, others 1.
         if (botDmg > 0 && attackSystem_.checkHit(playerX_, playerY_, kHitRangeTiles)) {
             playerHitpoints_ -= botDmg;
+            // Показ числа урона над игроком (псевдокод L: showDamageNumber).
+            DamageNumber dn;
+            dn.x = playerX_;
+            dn.y = playerY_ - 1.0f;
+            dn.amount = botDmg;
+            dn.timer = 1.0f;
+            damageNumbers_.push_back(dn);
             screenShake_ = 0.3f;
             damageFlashAlpha_ = 1.0f;
             triggerVoice("takedamage");
@@ -1207,9 +1222,15 @@ bool BattleScreen::update(float deltaSeconds) {
     if (!battleEnded_) {
         for (const auto& bot : bots_) {
             if (std::hypot(bot.x - playerX_, bot.y - playerY_) < 0.6f) {
-                int baseContactDmg = (bot.type == Bot::Type::Boss) ? 3 : (bot.type == Bot::Type::Heavy) ? 2 : 1;
-                int contactDmg = static_cast<int>(std::ceil(baseContactDmg * waveDamageMultiplier_));
+                int contactDmg = (bot.type == Bot::Type::Boss) ? 3 : (bot.type == Bot::Type::Heavy) ? 2 : 1;
                 playerHitpoints_ -= contactDmg;
+                // Показ числа урона над игроком (псевдокод L: showDamageNumber).
+                DamageNumber dn;
+                dn.x = playerX_;
+                dn.y = playerY_ - 1.0f;
+                dn.amount = contactDmg;
+                dn.timer = 1.0f;
+                damageNumbers_.push_back(dn);
                 screenShake_ = 0.3f;
                 damageFlashAlpha_ = 1.0f;
                 triggerVoice("takedamage");
@@ -1237,7 +1258,15 @@ bool BattleScreen::update(float deltaSeconds) {
             if (dist < zone.radiusTiles) {
                 float amount = (zone.damagePerSecond > 0.0f ? zone.damagePerSecond : -zone.healPerSecond) * delta;
                 if (zone.damagePerSecond > 0.0f) {
-                    playerHitpoints_ -= static_cast<int>(std::ceil(amount));
+                    int dmg = static_cast<int>(std::ceil(amount));
+                    playerHitpoints_ -= dmg;
+                    // Показ числа урона над игроком (псевдокод L: showDamageNumber).
+                    DamageNumber dn;
+                    dn.x = playerX_;
+                    dn.y = playerY_ - 1.0f;
+                    dn.amount = dmg;
+                    dn.timer = 1.0f;
+                    damageNumbers_.push_back(dn);
                     screenShake_ = 0.2f;
                     damageFlashAlpha_ = 1.0f;
                     if (playerHitpoints_ <= 0) {
@@ -1250,8 +1279,16 @@ bool BattleScreen::update(float deltaSeconds) {
                             map_.name.c_str(), battleEndResult_.c_str());
                     }
                 } else if (zone.healPerSecond > 0.0f && playerHitpoints_ < maxHitpoints_) {
-                    playerHitpoints_ += static_cast<int>(std::ceil(amount));
+                    int heal = static_cast<int>(std::ceil(amount));
+                    playerHitpoints_ += heal;
                     if (playerHitpoints_ > maxHitpoints_) playerHitpoints_ = maxHitpoints_;
+                    // Показ числа лечения над игроком (псевдокод L: showDamageNumber / heal).
+                    DamageNumber dn;
+                    dn.x = playerX_;
+                    dn.y = playerY_ - 1.0f;
+                    dn.amount = -heal; // отрицательное число = лечение
+                    dn.timer = 1.0f;
+                    damageNumbers_.push_back(dn);
                     __android_log_print(ANDROID_LOG_INFO, kTag,
                         "Titan player healed by zone hp=%d", playerHitpoints_);
                 }
@@ -1262,7 +1299,15 @@ bool BattleScreen::update(float deltaSeconds) {
                 if (bdist < zone.radiusTiles) {
                     float amount = (zone.damagePerSecond > 0.0f ? zone.damagePerSecond : -zone.healPerSecond) * delta;
                     if (zone.damagePerSecond > 0.0f) {
-                        bot.hitpoints -= static_cast<int>(std::ceil(amount));
+                        int zoneDmg = static_cast<int>(std::ceil(amount));
+                        bot.hitpoints -= zoneDmg;
+                        // Показ числа урона над ботом (псевдокод L: showDamageNumber).
+                        DamageNumber dn;
+                        dn.x = bot.x;
+                        dn.y = bot.y - 1.0f;
+                        dn.amount = zoneDmg;
+                        dn.timer = 1.0f;
+                        damageNumbers_.push_back(dn);
                         if (bot.hitpoints <= 0) {
                             bot.hitpoints = 0;
                             ++botsEliminated_;
@@ -1273,7 +1318,7 @@ bool BattleScreen::update(float deltaSeconds) {
                                 case Bot::Type::Heavy: basePoints = 500; break;
                                 case Bot::Type::Boss: basePoints = 2000; break;
                             }
-                            int points = basePoints * std::min(comboCount_, 5) * waveHpMultiplier_;
+                            int points = basePoints * std::min(comboCount_, 5);
                             score_ += points;
                             BotExplosion ex;
                             ex.x = bot.x;
@@ -1602,6 +1647,42 @@ bool BattleScreen::render(const Stage& stage, float deltaSeconds,
                 {dotX, dotY + dotSize, 0, 0, fgR, fgG, fgB, 1.0f, 0, 0, 0},
             };
             submit(7, 0, dotVerts);
+        }
+    }
+    // --- Damage numbers above targets (псевдокод L: showDamageNumber) ---
+    if (!damageNumbers_.empty()) {
+        const auto& m = camera_.viewProjection;
+        const auto project = [&](float wx, float wy) {
+            const float denominator = m[3] * wx + m[7] * wy + m[15];
+            return std::array<float, 2>{
+                ((m[0] * wx + m[4] * wy + m[12]) / denominator + 1.0f) * stage.logicalWidth() * 0.5f,
+                (1.0f - (m[1] * wx + m[5] * wy + m[13]) / denominator) * stage.logicalHeight() * 0.5f};
+        };
+        const float tilePixels = std::max(stage.scale(), 0.0001f);
+        for (auto it = damageNumbers_.begin(); it != damageNumbers_.end();) {
+            it->timer -= deltaSeconds;
+            if (it->timer <= 0.0f) {
+                it = damageNumbers_.erase(it);
+                continue;
+            }
+            const auto pos = project(it->x * titan::battle::kLogicUnitsPerTile, -it->y * titan::battle::kLogicUnitsPerTile);
+            const float a = it->timer; // fade out
+            const float r = it->amount < 0 ? 0.1f : 0.9f; // heal=green, damage=red
+            const float g = it->amount < 0 ? 0.8f : 0.1f;
+            const float b = it->amount < 0 ? 0.1f : 0.1f;
+            // Simple text quad for the damage number
+            const float numW = 20.0f;
+            const float numH = 16.0f;
+            const float numX = pos[0] - numW * 0.5f;
+            const float numY = pos[1] - 30.0f - (1.0f - it->timer) * 20.0f; // float up
+            std::vector<Shape::Vertex> dnVerts = {
+                {numX, numY, 0, 0, r, g, b, a, 0, 0, 0},
+                {numX + numW, numY, 0, 0, r, g, b, a, 0, 0, 0},
+                {numX + numW, numY + numH, 0, 0, r, g, b, a, 0, 0, 0},
+                {numX, numY + numH, 0, 0, r, g, b, a, 0, 0, 0},
+            };
+            submit(7, 0, dnVerts);
+            ++it;
         }
     }
     const bool moving = std::any_of(pointers_.begin(), pointers_.end(), [](const auto& entry) {

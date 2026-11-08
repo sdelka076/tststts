@@ -189,10 +189,6 @@ private:
     float damageFlashAlpha_ = 0.0f; // красная вспышка при уроне игрока, затухает
     int playerDamageDealt_ = 0; // урон, нанесенный игроком ботам
     int botsKilledByPlayer_ = 0; // ботов, убитых игроком (не зонами)
-    // Волновое масштабирование: боты становятся сильнее с каждой волной.
-    int waveHpMultiplier_ = 1; // множитель HP ботов
-    float waveDamageMultiplier_ = 1.0f; // множитель урона ботов
-    float waveSuperChargeRateMultiplier_ = 1.0f; // множитель скорости заряда супер
     // MVP: player is MVP if they killed more bots than zones eliminated.
     bool isPlayerMVP() const {
         int botsKilledByZones = botsEliminated_ - botsKilledByPlayer_;
@@ -203,11 +199,18 @@ private:
     int battleBotsKilled() const { return botsEliminated_; }
     int battleWaveReached() const { return currentWave_; }
     int battleDamageDealt() const { return playerDamageDealt_; }
-    // Волновой спавн: все позиции маркеров '2'..'6', выпускаются порциями.
+    // Спавн ботов: позиции маркеров '2'..'6' на тайловой карте.
     std::vector<std::pair<float, float>> botSpawnPositions_;
     int currentWave_ = 0;
     float waveTimer_ = 0.0f;
-    bool waveSpawnPending_ = false;
+    // Числа урона над целями (псевдокод L: showDamageNumber).
+    struct DamageNumber {
+        float x = 0.0f;
+        float y = 0.0f;
+        int amount = 0;
+        float timer = 0.0f; // seconds remaining
+    };
+    std::vector<DamageNumber> damageNumbers_;
     std::string activeAnimation_;
     std::string playerName_;
     bool attackPressed_ = false;
