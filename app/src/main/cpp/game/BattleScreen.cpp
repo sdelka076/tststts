@@ -1672,6 +1672,21 @@ bool BattleScreen::render(const Stage& stage, float deltaSeconds,
         };
         submit(7, 0, scoreBg);
     }
+    // --- Combo notification above player ---
+    if (comboCount_ > 1 && comboTimer_ > 0.0f) {
+        const float comboW = 100.0f;
+        const float comboH = 24.0f;
+        const float comboX = stage.logicalWidth() * 0.5f - comboW * 0.5f;
+        const float comboY = stage.logicalHeight() * 0.3f;
+        const float a = std::min(1.0f, comboTimer_ / 0.5f); // fade in/out
+        std::vector<Shape::Vertex> comboBg = {
+            {comboX, comboY, 0, 0, 0.1f, 0.1f, 0.2f, 0.7f * a, 0, 0, 0},
+            {comboX + comboW, comboY, 0, 0, 0.1f, 0.1f, 0.2f, 0.7f * a, 0, 0, 0},
+            {comboX + comboW, comboY + comboH, 0, 0, 0.1f, 0.1f, 0.2f, 0.7f * a, 0, 0, 0},
+            {comboX, comboY + comboH, 0, 0, 0.1f, 0.1f, 0.2f, 0.7f * a, 0, 0, 0},
+        };
+        submit(7, 0, comboBg);
+    }
     // --- Player super charge indicator (bottom center) ---
     if (playerSuperCharge_ > 0.0f) {
         const float indicatorW = 120.0f;
