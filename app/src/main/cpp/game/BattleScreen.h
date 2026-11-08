@@ -198,6 +198,7 @@ private:
         float shootTimer_ = 0.0f;
         float moveSpeed_ = 2.5f; // cells per second
         float superCharge_ = 0.0f; // 0.0..1.0 super charge
+        float gadgetCharge_ = 0.0f; // 0.0..1.0 gadget charge
     };
     std::vector<Bot> bots_;
 };

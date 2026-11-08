@@ -420,7 +420,11 @@ void BattleScreen::resetMatchState() {
     playerSuperUsed_ = false;
     botsSpawned_ = 0;
     botsEliminated_ = 0;
-    for (auto& bot : bots_) bot.shootTimer_ = 0.0f;
+    for (auto& bot : bots_) {
+        bot.shootTimer_ = 0.0f;
+        bot.superCharge_ = 0.0f;
+        bot.gadgetCharge_ = 0.0f;
+    }
     items_.clear();
     bots_.clear();
     pointers_.clear();
@@ -816,6 +820,25 @@ bool BattleScreen::update(float deltaSeconds) {
                 attackSystem_.fireBot(bot.x, bot.y, playerX_, playerY_);
                 __android_log_print(ANDROID_LOG_INFO, kTag,
                     "Titan bot fired at player from (%.2f,%.2f)", bot.x, bot.y);
+            }
+
+            // Bot gadget: speed-boost dash toward player (charges over ~10 seconds).
+            bot.gadgetCharge_ = std::min(1.0f, bot.gadgetCharge_ + 0.1f * delta);
+            if (bot.gadgetCharge_ >= 1.0f) {
+                bot.gadgetCharge_ = 0.0f;
+                const float dx = playerX_ - bot.x;
+                const float dy = playerY_ - bot.y;
+                const float dist = std::hypot(dx, dy);
+                if (dist > 0.05f) {
+                    const float dashSpeed = 8.0f; // cells per second during dash
+                    const float dashDist = dashSpeed * 0.5f; // 0.5 second dash
+                    const float move = std::min(dashDist, dist);
+                    bot.x += dx / dist * move;
+                    bot.y += dy / dist * move;
+                    bot.facingRadians = std::atan2(dy, dx);
+                    __android_log_print(ANDROID_LOG_INFO, kTag,
+                        "Titan bot GADGET dash at (%.2f,%.2f) toward player", bot.x, bot.y);
+                }
             }
         }
     }
