@@ -519,6 +519,7 @@ void BattleScreen::resetMatchState() {
     comboTimer_ = 0.0f;
     playerDamageDealt_ = 0;
     botsKilledByPlayer_ = 0;
+    paused_ = false;
     currentWave_ = 0;
     waveTimer_ = 0.0f;
     botSpawnPositions_.clear();
@@ -632,6 +633,9 @@ bool BattleScreen::update(float deltaSeconds) {
         }
         return true;
     }
+
+    // Pause: everything freezes except input handling.
+    if (paused_) return true;
 
     // Match timer: when it runs out the battle ends on time.
     matchTimer_ += delta;
@@ -1754,6 +1758,10 @@ bool BattleScreen::renderModel(int width, int height) {
 }
 
 bool BattleScreen::isLoaded() const { return loaded_; }
+
+void BattleScreen::setPaused(bool paused) {
+    paused_ = paused;
+}
 const SupercellSWF* BattleScreen::levelResources() const { return levelResources_.get(); }
 const SupercellSWF* BattleScreen::attackResources(std::uint8_t resourceBank) const {
     return attackSystem_.resources(resourceBank);

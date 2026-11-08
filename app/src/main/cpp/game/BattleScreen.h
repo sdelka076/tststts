@@ -89,6 +89,9 @@ private:
     bool buildHud(SupercellSWF& ui, const Stage& stage, std::string& error);
     // Spawn a wave of bots from remaining spawn positions.
     void spawnBotWave(int count);
+    // Pause/resume the battle.
+    void setPaused(bool paused);
+    bool isPaused() const { return paused_; }
     bool loadLevelResources(std::string& error);
     // Brawler eyes: the `*Face` exports of sc/characters.sc (csv_client/faces.csv)
     // are 3D scenes that live on the head bone, so they are rendered next to the
@@ -203,6 +206,7 @@ private:
     bool loaded_ = false;
     bool requestHome_ = false;
     bool buttonClick_ = false;
+    bool paused_ = false; // бой на паузе
     // Pick-up items spawned on the map (gems, boosts, ...).
     std::vector<std::unique_ptr<battle::Item>> items_;
     // Item respawn queue: picked-up items reappear after a delay.
