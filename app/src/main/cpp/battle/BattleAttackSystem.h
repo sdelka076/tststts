@@ -62,6 +62,7 @@ public:
     std::vector<BattleSoundEvent> takeSoundEvents();
     const SupercellSWF* resources(std::uint8_t resourceBank) const;
     std::size_t activeProjectileCount() const;
+    bool checkHit(float x, float y, float radius);
     // Public hook for the battle loop: combat events (damage, death, super, kill
     // streak) live in GameStateManager, not here, so it drives the same voice
     // table through this call. Slots are the `*SoundVO` names lower-cased with
@@ -84,6 +85,7 @@ private:
         int ageTicks = 0, travelTicks = 1;
         int lastRenderLoggedAge = -1;
         bool completed = false;
+        bool isPlayerProjectile = true; // false = bot projectile
     };
 
     struct EffectClip {

@@ -576,6 +576,7 @@ void BattleAttackSystem::fire(float playerX, float playerY,
         for (int i = 0; i < attack_->projectileEarlyTicks && !projectile.completed; ++i)
             advanceProjectile(projectile, projectileBlocked);
         if (projectile.completed) continue;
+        projectile.isPlayerProjectile = true; // only the player fires for now
         projectiles_.push_back(std::move(projectile));
         ++createdPellets;
     }
@@ -848,6 +849,31 @@ void BattleAttackSystem::queueSound(const std::string& path, int minimumVolume,
     const float pitch = static_cast<float>(randomValue(minimumPitch, maximumPitch)) * 0.01f;
     soundEvents_.push_back({path, volume, pitch,
         std::max(randomValue(minimumDelayMilliseconds, maximumDelayMilliseconds), 0)});
+}
+
+bool BattleAttackSystem::checkHit(float x, float y, float radius) {
+    if (projectiles_.empty()) return false;
+    const float radiusSq = radius * radius;
+    std::size_t hitIndex = projectiles_.size();
+    float bestDistSq = radiusSq;
+    for (std::size_t i = 0; i < projectiles_.size(); ++i) {
+        const auto& p = projectiles_[i];
+        if (p.completed) continue;
+        const float dx = p.x - x;
+        const float dy = p.y - y;
+        const float distSq = dx * dx + dy * dy;
+        if (distSq < bestDistSq) {
+            bestDistSq = distSq;
+            hitIndex = i;
+        }
+    }
+    if (hitIndex != projectiles_.size()) {
+        projectiles_[hitIndex].completed = true;
+        __android_log_print(ANDROID_LOG_INFO, kTag,
+            "Titan projectile hit target at (%.2f,%.2f) radius=%.2f", x, y, radius);
+        return true;
+    }
+    return false;
 }
 
 }

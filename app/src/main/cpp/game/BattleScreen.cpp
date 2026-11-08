@@ -196,6 +196,7 @@ bool BattleScreen::enter(const battle::OriginalBattleAssets& assets,
     for (const auto& [name, decoder] : animationScenes_)
         animationSources.emplace(name, &decoder);
     maxHitpoints_ = character.hitpoints;
+    playerHitpoints_ = maxHitpoints_;
     moveSpeedCellsPerSecond_ = static_cast<float>(character.movementSpeed) /
         static_cast<float>(battle::kLogicUnitsPerTile);
     movementTelemetryElapsedSeconds_ = 0.0f;
@@ -332,6 +333,7 @@ bool BattleScreen::enter(const battle::OriginalBattleAssets& assets,
                     bot.x = static_cast<float>(x) + 0.5f;
                     bot.y = static_cast<float>(row) + 0.5f;
                     bot.animation = character.idleAnimationName;
+                    bot.hitpoints = 3;
                     bots_.push_back(bot);
                     goto next_bot_marker;
                 }
@@ -411,6 +413,7 @@ void BattleScreen::resetMatchState() {
     battleEnded_ = false;
     battleEndResult_ = "victory";
     battleEndTrophies_ = 0;
+    playerHitpoints_ = maxHitpoints_;
     items_.clear();
     bots_.clear();
     pointers_.clear();
@@ -681,6 +684,66 @@ bool BattleScreen::update(float deltaSeconds) {
             }
         }
     }
+
+    // --- Damage system: player projectiles damage bots ---
+    constexpr float kHitRangeTiles = 0.8f;
+    if (!bots_.empty()) {
+        auto it = bots_.begin();
+        while (it != bots_.end()) {
+            if (attackSystem_.checkHit(it->x, it->y, kHitRangeTiles)) {
+                if (--it->hitpoints <= 0) {
+                    __android_log_print(ANDROID_LOG_INFO, kTag,
+                        "Titan bot eliminated at (%.2f,%.2f)", it->x, it->y);
+                    it = bots_.erase(it);
+                } else {
+                    __android_log_print(ANDROID_LOG_INFO, kTag,
+                        "Titan bot hit at (%.2f,%.2f) hp=%d", it->x, it->y, it->hitpoints);
+                    ++it;
+                }
+            } else {
+                ++it;
+            }
+        }
+    }
+
+    // --- Bot projectiles damage the player (bots don't fire yet, but the
+    // --- checkHit system is ready for when they do) ---
+    if (!battleEnded_ && attackSystem_.checkHit(playerX_, playerY_, kHitRangeTiles)) {
+        if (--playerHitpoints_ <= 0) {
+            playerHitpoints_ = 0;
+            battleEnded_ = true;
+            battleEndResult_ = "defeat";
+            battleEndTrophies_ = 0;
+            __android_log_print(ANDROID_LOG_INFO, kTag,
+                "Titan player eliminated map=%s result=%s", map_.name.c_str(),
+                battleEndResult_.c_str());
+        } else {
+            __android_log_print(ANDROID_LOG_INFO, kTag,
+                "Titan player hit hp=%d", playerHitpoints_);
+        }
+    }
+
+    // Bots also deal contact damage when they touch the player.
+    if (!battleEnded_) {
+        for (const auto& bot : bots_) {
+            if (std::hypot(bot.x - playerX_, bot.y - playerY_) < 0.6f) {
+                playerHitpoints_ -= 1;
+                if (playerHitpoints_ <= 0) {
+                    playerHitpoints_ = 0;
+                    battleEnded_ = true;
+                    battleEndResult_ = "defeat";
+                    battleEndTrophies_ = 0;
+                    __android_log_print(ANDROID_LOG_INFO, kTag,
+                        "Titan player eliminated by bot contact map=%s result=%s",
+                        map_.name.c_str(), battleEndResult_.c_str());
+                    break;
+                }
+                __android_log_print(ANDROID_LOG_INFO, kTag,
+                    "Titan player hit by bot hp=%d", playerHitpoints_);
+            }
+        }
+    }
+
     return true;
 }
 
