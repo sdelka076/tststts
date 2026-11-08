@@ -3349,9 +3349,11 @@ public:
     enum class Result { Victory, Defeat, Draw };
 
     BattleEndPopup(Result result, int stars = 0, int trophies = 0,
-                   std::string playerName = {}, std::string mapName = {})
+                   std::string playerName = {}, std::string mapName = {},
+                   bool mvp = false, std::string mvpHero = {})
         : result_(result), stars_(stars), trophies_(trophies),
-          playerName_(std::move(playerName)), mapName_(std::move(mapName)) {}
+          playerName_(std::move(playerName)), mapName_(std::move(mapName)),
+          mvp_(mvp), mvpHero_(std::move(mvpHero)) {}
 
     bool isFullScreen() const override { return true; }
 
@@ -3372,6 +3374,18 @@ public:
         popupSetText(root, "player_name_txt", playerName_.empty() ? popupAccountStateName() : playerName_, true);
         popupSetText(root, "map_name_txt", mapName_.empty() ? "Map" : mapName_, true);
         popupSetText(root, "points_txt", std::to_string(trophies_), true);
+        if (mvp_) {
+            popupSetText(root, "mvp_label", popupLoc("TID_BATTLE_END_GAIN_LABEL_MVP", "MVP"), true);
+            if (auto* hero = popupFindClip(root, "mvp_container")) hero->setVisible(true);
+            if (!mvpHero_.empty() && popupFindText(root, "mvp_hero_txt"))
+                popupSetText(root, "mvp_hero_txt", mvpHero_, true);
+        } else {
+            popupHide(root, {"mvp_container", "mvp_hero_txt"});
+        }
+        // Rank-up container (best-effort: only shown in ranked battles authored
+        // with the clip). Hidden by default for offline battles.
+        if (MovieClip* rankUp = popupFindClip(root, "rank_up_container"))
+            rankUp->setVisible(false);
         popupSetText(root, "play_again_button/txt",
             popupLoc("TID_BATTLE_END_PLAY_AGAIN", "PLAY AGAIN"), true);
         popupSetText(root, "return_home_button/txt",
@@ -3410,6 +3424,8 @@ private:
     int trophies_ = 0;
     std::string playerName_;
     std::string mapName_;
+    bool mvp_ = false;
+    std::string mvpHero_;
     bool playAgain_ = false;
     bool returnHome_ = false;
     GUIContainer* panel_ = nullptr;
