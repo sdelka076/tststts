@@ -411,6 +411,7 @@ void BattleScreen::spawnBotWave(int count) {
 void BattleScreen::exit() {
     loaded_ = false;
     items_.clear();
+    itemRespawnQueue_.clear();
     bots_.clear();
     intro_.reset();
     shadows_.reset();
@@ -474,10 +475,12 @@ void BattleScreen::resetMatchState() {
     damageFlashAlpha_ = 0.0f;
     botsSpawned_ = 0;
     botsEliminated_ = 0;
+    score_ = 0;
     currentWave_ = 0;
     waveTimer_ = 0.0f;
     botSpawnPositions_.clear();
     botSpawnTypes_.clear();
+    itemRespawnQueue_.clear();
     for (auto& bot : bots_) {
         bot.shootTimer_ = 0.0f;
         bot.superCharge_ = 0.0f;
@@ -772,12 +775,49 @@ bool BattleScreen::update(float deltaSeconds) {
         auto it = items_.begin();
         while (it != items_.end()) {
             (*it)->advance(delta);
-            if ((*it)->isExpired() ||
-                ((*it)->canBePickedUp() &&
-                 std::hypot((*it)->x() - playerX_, (*it)->y() - playerY_) < pickRange)) {
+            if ((*it)->isExpired()) {
+                it = items_.erase(it);
+            } else if ((*it)->canBePickedUp() &&
+                       std::hypot((*it)->x() - playerX_, (*it)->y() - playerY_) < pickRange) {
+                // Item picked up: schedule respawn after 10 seconds.
+                ItemRespawnEntry entry;
+                entry.x = (*it)->x();
+                entry.y = (*it)->y();
+                entry.exportName = (*it)->exportName();
+                entry.respawnTimer = 10.0f;
+                itemRespawnQueue_.push_back(std::move(entry));
+                __android_log_print(ANDROID_LOG_INFO, kTag,
+                    "Titan item picked up at (%.2f,%.2f) respawn in 10s", entry.x, entry.y);
                 it = items_.erase(it);
             } else {
                 ++it;
+            }
+        }
+    }
+
+    // Item respawn queue: spawn items when their timer expires.
+    if (!itemRespawnQueue_.empty()) {
+        auto rit = itemRespawnQueue_.begin();
+        while (rit != itemRespawnQueue_.end()) {
+            rit->respawnTimer -= delta;
+            if (rit->respawnTimer <= 0.0f) {
+                battle::SCWFileDecoder itemScene;
+                std::string itemError;
+                if (itemScene.load("sc/items.sc", itemError)) {
+                    auto item = std::make_unique<battle::Item>();
+                    item->setExport(rit->exportName);
+                    item->setPosition(rit->x, rit->y);
+                    item->setLifetime(60.0f);
+                    item->setCanBePickedUp(true);
+                    if (item->load(std::move(itemScene), itemError)) {
+                        items_.push_back(std::move(item));
+                        __android_log_print(ANDROID_LOG_INFO, kTag,
+                            "Titan item respawned at (%.2f,%.2f)", rit->x, rit->y);
+                    }
+                }
+                rit = itemRespawnQueue_.erase(rit);
+            } else {
+                ++rit;
             }
         }
     }
@@ -790,9 +830,17 @@ bool BattleScreen::update(float deltaSeconds) {
             if (attackSystem_.checkHit(it->x, it->y, kHitRangeTiles)) {
                 if (--it->hitpoints <= 0) {
                     ++botsEliminated_;
+                    // Очки за устранение бота по типу.
+                    int points = 0;
+                    switch (it->type) {
+                        case Bot::Type::Light: points = 100; break;
+                        case Bot::Type::Medium: points = 300; break;
+                        case Bot::Type::Heavy: points = 500; break;
+                    }
+                    score_ += points;
                     __android_log_print(ANDROID_LOG_INFO, kTag,
-                        "Titan bot eliminated at (%.2f,%.2f) total=%d/%d",
-                        it->x, it->y, botsEliminated_, botsSpawned_);
+                        "Titan bot eliminated at (%.2f,%.2f) total=%d/%d score=+%d",
+                        it->x, it->y, botsEliminated_, botsSpawned_, points);
                     it = bots_.erase(it);
                 } else {
                     __android_log_print(ANDROID_LOG_INFO, kTag,
@@ -826,6 +874,13 @@ bool BattleScreen::update(float deltaSeconds) {
         for (auto& bot : bots_) {
             if (std::hypot(bot.x - playerX_, bot.y - playerY_) < kPlayerSuperRadiusTiles) {
                 bot.hitpoints = 0;
+                int points = 0;
+                switch (bot.type) {
+                    case Bot::Type::Light: points = 100; break;
+                    case Bot::Type::Medium: points = 300; break;
+                    case Bot::Type::Heavy: points = 500; break;
+                }
+                score_ += points;
                 ++superHits;
             }
         }

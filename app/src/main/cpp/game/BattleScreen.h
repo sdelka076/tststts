@@ -180,6 +180,7 @@ private:
     bool playerSuperUsed_ = false;   // супер уже использован в этом заряде
     int botsSpawned_ = 0;
     int botsEliminated_ = 0;
+    int score_ = 0; // очки за устранение ботов
     float damageFlashAlpha_ = 0.0f; // красная вспышка при уроне игрока, затухает
     // Волновой спавн: все позиции маркеров '2'..'6', выпускаются порциями.
     std::vector<std::pair<float, float>> botSpawnPositions_;
@@ -194,6 +195,14 @@ private:
     bool buttonClick_ = false;
     // Pick-up items spawned on the map (gems, boosts, ...).
     std::vector<std::unique_ptr<battle::Item>> items_;
+    // Item respawn queue: picked-up items reappear after a delay.
+    struct ItemRespawnEntry {
+        float x = 0.0f;
+        float y = 0.0f;
+        std::string exportName = "item_gem";
+        float respawnTimer = 0.0f;
+    };
+    std::vector<ItemRespawnEntry> itemRespawnQueue_;
     // Bot brawlers: one skinned model instance per bot, spawned on map markers
     // '2'..'6'. They chase the player and shoot when in range.
     struct Bot {
