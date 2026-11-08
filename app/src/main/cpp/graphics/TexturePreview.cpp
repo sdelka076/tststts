@@ -1062,12 +1062,10 @@ Java_com_rayzz_brawlclientv36_MainActivity_drawTexturePreview(JNIEnv* env, jobje
             glBindVertexArray(0);
             glUseProgram(0);
             if (!battleWorldDrawn) {
-                gameStateManager->renderBattleWorld(surfaceWidth, surfaceHeight);
-                battleWorldDrawn = true;
+                battleWorldDrawn = gameStateManager->renderBattleWorld(surfaceWidth, surfaceHeight);
             }
             if (!renderedAfterModel) {
-                gameStateManager->renderBattleModel(surfaceWidth, surfaceHeight);
-                battleModelDrawn = true;
+                battleModelDrawn = gameStateManager->renderBattleModel(surfaceWidth, surfaceHeight);
             }
             glBindFramebuffer(GL_FRAMEBUFFER,0); glViewport(0,0,surfaceWidth,surfaceHeight);
             glDisable(GL_SCISSOR_TEST); glDisable(GL_DEPTH_TEST); glDisable(GL_CULL_FACE);

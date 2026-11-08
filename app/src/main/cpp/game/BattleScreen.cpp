@@ -162,17 +162,8 @@ bool BattleScreen::enter(const battle::OriginalBattleAssets& assets,
     modeUi_.setSelectedVariation(variation);
     ++completedPreparationUnits;
     reportProgress();
-    // Battle intro plays before the match timer starts.
-    introActive_ = true;
-    if (!intro_.create(ui, stage, error)) {
-        error = "Battle intro could not be created: " + error;
-        exit();
-        return false;
-    }
-    intro_.setOnFinished([this]() {
-        introActive_ = false;
-        matchTimer_ = 0.0f;
-    });
+    // Intro skipped: jump straight into the match.
+    matchTimer_ = 0.0f;
     animationScenes_.clear();
     for (const std::string& animationName : animationNames) {
         const auto animationPath = character.animationFiles.find(animationName);
@@ -357,7 +348,6 @@ void BattleScreen::exit() {
     loaded_ = false;
     items_.clear();
     bots_.clear();
-    intro_.reset();
     shadows_.reset();
     requestHome_ = false;
     buttonClick_ = false;
@@ -406,8 +396,6 @@ void BattleScreen::exit() {
 
 void BattleScreen::resetMatchState() {
     if (!loaded_) return;
-    intro_.reset();
-    introActive_ = false;
     matchTimer_ = 0.0f;
     battleEnded_ = false;
     battleEndResult_ = "victory";
@@ -510,15 +498,6 @@ bool BattleScreen::buildHud(SupercellSWF& ui, const Stage& stage, std::string& e
 bool BattleScreen::update(float deltaSeconds) {
     if (!loaded_) return false;
     const float delta = std::max(deltaSeconds, 0.0f);
-
-    // The intro clip plays before the match starts. While it is active the
-    // game clock and input are frozen.
-    if (introActive_) {
-        if (!intro_.update(delta)) {
-            introActive_ = false;
-        }
-        return true;
-    }
 
     // Match timer: when it runs out the battle ends on time.
     matchTimer_ += delta;
@@ -976,10 +955,7 @@ bool BattleScreen::render(const Stage& stage, float deltaSeconds,
     if (!loaded_ || !submit) return false;
     canvasWidth_ = static_cast<float>(stage.logicalWidth());
     canvasHeight_ = static_cast<float>(stage.logicalHeight());
-    // While the intro plays, only the intro clip is rendered.
-    if (introActive_) {
-        return intro_.render(submit, font, textDraw, pointSize);
-    }
+    // Intro skipped: jump straight into the match.
     screenWidth_ = stage.right();
     screenHeight_ = stage.bottom();
     stageScale_ = std::max(stage.scale(), 0.0001f);
@@ -1016,6 +992,8 @@ bool BattleScreen::renderWorld(int width, int height) {
     if (!loaded_) return false;
     const float mapWidth = map_.width * battle::kLogicUnitsPerTile;
     const float mapHeight = map_.height() * battle::kLogicUnitsPerTile;
+    // Prepare shadows once; if shadow setup fails, render the world without
+    // shadows instead of aborting the whole frame (blue screen).
     if (!shadows_.prepared()) {
         std::array<float, 3> minimum{INFINITY, INFINITY, INFINITY};
         std::array<float, 3> maximum{-INFINITY, -INFINITY, -INFINITY};
@@ -1023,26 +1001,32 @@ bool BattleScreen::renderWorld(int width, int height) {
         environmentRenderer_.growBounds(minimum, maximum);
         for (auto& layer : backgroundLayers_) layer->renderer.growBounds(minimum, maximum);
         tileMapRenderer_.growBounds(minimum, maximum);
-        if (!shadows_.prepare(minimum, maximum, width, height)) return false;
-        shadows_.beginStatic();
-        bool success = groundRenderer_.renderShadow(shadows_) && environmentRenderer_.renderShadow(shadows_) &&
-            tileMapRenderer_.renderShadow(shadows_);
-        for (auto& layer : backgroundLayers_) success = layer->renderer.renderShadow(shadows_) && success;
-        shadows_.finish();
-        if (!success) return false;
-        groundRenderer_.setShadows(&shadows_);
-        environmentRenderer_.setShadows(&shadows_);
-        for (auto& layer : backgroundLayers_) layer->renderer.setShadows(&shadows_);
-        tileMapRenderer_.setShadows(&shadows_);
+        const bool shadowsOk = shadows_.prepare(minimum, maximum, width, height);
+        if (shadowsOk) {
+            shadows_.beginStatic();
+            bool success = groundRenderer_.renderShadow(shadows_) && environmentRenderer_.renderShadow(shadows_) &&
+                tileMapRenderer_.renderShadow(shadows_);
+            for (auto& layer : backgroundLayers_) success = layer->renderer.renderShadow(shadows_) && success;
+            shadows_.finish();
+            if (success) {
+                groundRenderer_.setShadows(&shadows_);
+                environmentRenderer_.setShadows(&shadows_);
+                for (auto& layer : backgroundLayers_) layer->renderer.setShadows(&shadows_);
+                tileMapRenderer_.setShadows(&shadows_);
+            }
+        }
     }
     shadows_.beginDynamic();
     const bool shadowSuccess = modelRenderer_.renderShadow(shadows_, playerX_, playerY_,
         animationElapsedSeconds_, facingRadians_, activeAnimation_, transitionFromAnimation_,
         transitionFromElapsedSeconds_, animationTransitionWeight());
     shadows_.finish();
-    if (!shadowSuccess) return false;
-    if (!groundRenderer_.render(width, height, mapWidth, mapHeight, playerX_, playerY_) ||
-        !environmentRenderer_.render(width, height, mapWidth, mapHeight, playerX_, playerY_, false)) return false;
+    if (!shadowSuccess) {
+        __android_log_print(ANDROID_LOG_WARN, kTag,
+            "Titan renderWorld shadow pass failed, drawing world without model shadow");
+    }
+    if (!groundRenderer_.render(width, height, mapWidth, mapHeight, playerX_, playerY_)) return false;
+    if (!environmentRenderer_.render(width, height, mapWidth, mapHeight, playerX_, playerY_, false)) return false;
     for (auto& layer : backgroundLayers_)
         if (!layer->renderer.render(width, height, mapWidth, mapHeight, playerX_, playerY_, false)) return false;
     if (!tileMapRenderer_.render(width, height, mapWidth, mapHeight, playerX_, playerY_)) return false;
