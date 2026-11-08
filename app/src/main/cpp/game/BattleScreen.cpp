@@ -1671,6 +1671,27 @@ bool BattleScreen::render(const Stage& stage, float deltaSeconds,
             {hudX, scoreY + hudH, 0, 0, 0.2f, 0.2f, 0.3f, 0.8f, 0, 0, 0},
         };
         submit(7, 0, scoreBg);
+        // Player HP bar below score
+        const float hpY = scoreY + hudH + 5.0f;
+        const float hpH = 10.0f;
+        const float hpPercent = static_cast<float>(playerHitpoints_) / static_cast<float>(maxHitpoints_);
+        std::vector<Shape::Vertex> hpBg = {
+            {hudX, hpY, 0, 0, 0.4f, 0.0f, 0.0f, 0.8f, 0, 0, 0},
+            {hudX + hudW, hpY, 0, 0, 0.4f, 0.0f, 0.0f, 0.8f, 0, 0, 0},
+            {hudX + hudW, hpY + hpH, 0, 0, 0.4f, 0.0f, 0.0f, 0.8f, 0, 0, 0},
+            {hudX, hpY + hpH, 0, 0, 0.4f, 0.0f, 0.0f, 0.8f, 0, 0, 0},
+        };
+        submit(7, 0, hpBg);
+        const float hpW = hudW * hpPercent;
+        if (hpW > 1.0f) {
+            std::vector<Shape::Vertex> hpFg = {
+                {hudX, hpY, 0, 0, 0.1f, 0.8f, 0.1f, 1.0f, 0, 0, 0},
+                {hudX + hpW, hpY, 0, 0, 0.1f, 0.8f, 0.1f, 1.0f, 0, 0, 0},
+                {hudX + hpW, hpY + hpH, 0, 0, 0.1f, 0.8f, 0.1f, 1.0f, 0, 0, 0},
+                {hudX, hpY + hpH, 0, 0, 0.1f, 0.8f, 0.1f, 1.0f, 0, 0, 0},
+            };
+            submit(7, 0, hpFg);
+        }
     }
     // --- Combo notification above player ---
     if (comboCount_ > 1 && comboTimer_ > 0.0f) {
