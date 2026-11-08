@@ -944,12 +944,18 @@ bool BattleScreen::update(float deltaSeconds) {
 
     // --- Bot super charge & fire ---
     if (!bots_.empty() && !battleEnded_) {
-        constexpr float kBotFireInterval = 1.2f;      // seconds between bot shots
         constexpr float kSuperChargeRate = 0.125f;    // full charge every ~8 seconds
         constexpr float kSuperRadiusTiles = 2.5f;     // super blast radius
         for (auto& bot : bots_) {
             bot.shootTimer_ += delta;
             bot.superCharge_ = std::min(1.0f, bot.superCharge_ + kSuperChargeRate * delta);
+            // Fire interval by type: Light=0.8s, Medium=1.2s, Heavy=1.6s
+            float botFireInterval = 1.2f;
+            switch (bot.type) {
+                case Bot::Type::Light: botFireInterval = 0.8f; break;
+                case Bot::Type::Medium: botFireInterval = 1.2f; break;
+                case Bot::Type::Heavy: botFireInterval = 1.6f; break;
+            }
 
             if (bot.superCharge_ >= 1.0f) {
                 // Super attack: AoE blast around the bot, heavy damage to player.
@@ -973,7 +979,7 @@ bool BattleScreen::update(float deltaSeconds) {
                     __android_log_print(ANDROID_LOG_INFO, kTag,
                         "Titan bot SUPER blast at (%.2f,%.2f) player out of range", bot.x, bot.y);
                 }
-            } else if (bot.shootTimer_ >= kBotFireInterval) {
+            } else if (bot.shootTimer_ >= botFireInterval) {
                 bot.shootTimer_ = 0.0f;
                 attackSystem_.fireBot(bot.x, bot.y, playerX_, playerY_);
                 __android_log_print(ANDROID_LOG_INFO, kTag,
