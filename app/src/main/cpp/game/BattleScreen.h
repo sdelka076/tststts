@@ -184,7 +184,7 @@ private:
     // Pick-up items spawned on the map (gems, boosts, ...).
     std::vector<std::unique_ptr<battle::Item>> items_;
     // Bot brawlers: one skinned model instance per bot, spawned on map markers
-    // '2'..'6'. They only play idle/walk animation and do not shoot.
+    // '2'..'6'. They chase the player and shoot when in range.
     struct Bot {
         std::string animation;
         int hitpoints = 3;
@@ -193,6 +193,7 @@ private:
         float y = 0.0f;
         float facingRadians = 0.0f;
         float shootTimer_ = 0.0f;
+        float moveSpeed_ = 2.5f; // cells per second
     };
     std::vector<Bot> bots_;
 };

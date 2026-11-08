@@ -722,6 +722,23 @@ bool BattleScreen::update(float deltaSeconds) {
         }
     }
 
+    // --- Bot AI: chase the player ---
+    if (!bots_.empty() && !battleEnded_) {
+        constexpr float kChaseRangeTiles = 8.0f; // cells: bots start chasing within this range
+        for (auto& bot : bots_) {
+            const float dx = playerX_ - bot.x;
+            const float dy = playerY_ - bot.y;
+            const float dist = std::hypot(dx, dy);
+            if (dist > 0.05f && dist < kChaseRangeTiles) {
+                const float step = bot.moveSpeed_ * delta;
+                const float move = std::min(step, dist);
+                bot.x += dx / dist * move;
+                bot.y += dy / dist * move;
+                bot.facingRadians = std::atan2(dy, dx);
+            }
+        }
+    }
+
     // --- Bots shoot at the player ---
     if (!bots_.empty() && !battleEnded_) {
         constexpr float kBotFireInterval = 1.2f; // seconds between bot shots
