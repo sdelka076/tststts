@@ -172,6 +172,7 @@ private:
     float movementTelemetryDistanceCells_ = 0.0f;
     float movementTelemetryMagnitudeSeconds_ = 0.0f;
     int maxHitpoints_ = 0;
+    int playerHitpoints_ = 0;
     std::string activeAnimation_;
     std::string playerName_;
     bool attackPressed_ = false;
@@ -184,6 +185,7 @@ private:
     // '2'..'6'. They only play idle/walk animation and do not shoot.
     struct Bot {
         std::string animation;
+        int hitpoints = 3;
         float elapsedSeconds = 0.0f;
         float x = 0.0f;
         float y = 0.0f;

@@ -62,6 +62,11 @@ public:
     std::vector<BattleSoundEvent> takeSoundEvents();
     const SupercellSWF* resources(std::uint8_t resourceBank) const;
     std::size_t activeProjectileCount() const;
+    // Read-only access to in-flight projectiles so the battle loop can test
+    // hits against bots and the player.
+    // Returns true if an in-flight projectile is within `radius` of (x, y);
+    // the hitting projectile is marked completed so it disappears.
+    bool checkHit(float x, float y, float radius);
     // Public hook for the battle loop: combat events (damage, death, super, kill
     // streak) live in GameStateManager, not here, so it drives the same voice
     // table through this call. Slots are the `*SoundVO` names lower-cased with
