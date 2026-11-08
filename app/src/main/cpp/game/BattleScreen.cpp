@@ -739,12 +739,38 @@ bool BattleScreen::update(float deltaSeconds) {
         }
     }
 
-    // --- Bots shoot at the player ---
+    // --- Bot super charge & fire ---
     if (!bots_.empty() && !battleEnded_) {
-        constexpr float kBotFireInterval = 1.2f; // seconds between bot shots
+        constexpr float kBotFireInterval = 1.2f;      // seconds between bot shots
+        constexpr float kSuperChargeRate = 0.125f;    // full charge every ~8 seconds
+        constexpr float kSuperRadiusTiles = 2.5f;     // super blast radius
         for (auto& bot : bots_) {
             bot.shootTimer_ += delta;
-            if (bot.shootTimer_ >= kBotFireInterval) {
+            bot.superCharge_ = std::min(1.0f, bot.superCharge_ + kSuperChargeRate * delta);
+
+            if (bot.superCharge_ >= 1.0f) {
+                // Super attack: AoE blast around the bot, heavy damage to player.
+                bot.superCharge_ = 0.0f;
+                bot.shootTimer_ = 0.0f;
+                const float dist = std::hypot(bot.x - playerX_, bot.y - playerY_);
+                if (dist < kSuperRadiusTiles) {
+                    playerHitpoints_ -= 2;
+                    if (playerHitpoints_ <= 0) {
+                        playerHitpoints_ = 0;
+                        battleEnded_ = true;
+                        battleEndResult_ = "defeat";
+                        battleEndTrophies_ = 0;
+                        __android_log_print(ANDROID_LOG_INFO, kTag,
+                            "Titan bot SUPER eliminated player at (%.2f,%.2f)", bot.x, bot.y);
+                    } else {
+                        __android_log_print(ANDROID_LOG_INFO, kTag,
+                            "Titan bot SUPER hit player hp=%d", playerHitpoints_);
+                    }
+                } else {
+                    __android_log_print(ANDROID_LOG_INFO, kTag,
+                        "Titan bot SUPER blast at (%.2f,%.2f) player out of range", bot.x, bot.y);
+                }
+            } else if (bot.shootTimer_ >= kBotFireInterval) {
                 bot.shootTimer_ = 0.0f;
                 attackSystem_.fireBot(bot.x, bot.y, playerX_, playerY_);
                 __android_log_print(ANDROID_LOG_INFO, kTag,
