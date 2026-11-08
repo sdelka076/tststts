@@ -1017,6 +1017,8 @@ bool BattleScreen::update(float deltaSeconds) {
                 } else {
                     __android_log_print(ANDROID_LOG_INFO, kTag,
                         "Titan bot hit at (%.2f,%.2f) hp=%d", it->x, it->y, it->hitpoints);
+                    // Заряд супер боту за получение урона (псевдокод L: causeDamage / ChargeUltiFromDamage).
+                    it->superCharge_ = std::min(1.0f, it->superCharge_ + 0.34f);
                     triggerVoice("takedamage");
                     // Эффект попадания пули.
                     BotHitEffect he;
