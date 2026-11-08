@@ -536,6 +536,7 @@ void BattleScreen::resetMatchState() {
     waveSuperChargeRateMultiplier_ = 1.0f;
     waveTimer_ = 0.0f;
     deathFadeAlpha_ = 0.0f;
+    screenShake_ = 0.0f;
     botSpawnPositions_.clear();
     botSpawnTypes_.clear();
     itemRespawnQueue_.clear();
@@ -1113,6 +1114,7 @@ bool BattleScreen::update(float deltaSeconds) {
                 const float dist = std::hypot(bot.x - playerX_, bot.y - playerY_);
                 if (dist < kSuperRadiusTiles) {
                     playerHitpoints_ -= 2;
+                    screenShake_ = 0.4f;
                     if (playerHitpoints_ <= 0) {
                         playerHitpoints_ = 0;
                         battleEnded_ = true;
@@ -1171,6 +1173,7 @@ bool BattleScreen::update(float deltaSeconds) {
         // Boss deals 3 damage, Heavy 2, others 1.
         if (botDmg > 0 && attackSystem_.checkHit(playerX_, playerY_, kHitRangeTiles)) {
             playerHitpoints_ -= botDmg;
+            screenShake_ = 0.3f;
             damageFlashAlpha_ = 1.0f;
             triggerVoice("takedamage");
             if (playerHitpoints_ <= 0) {
@@ -1197,6 +1200,7 @@ bool BattleScreen::update(float deltaSeconds) {
                 int baseContactDmg = (bot.type == Bot::Type::Boss) ? 3 : (bot.type == Bot::Type::Heavy) ? 2 : 1;
                 int contactDmg = static_cast<int>(std::ceil(baseContactDmg * waveDamageMultiplier_));
                 playerHitpoints_ -= contactDmg;
+                screenShake_ = 0.3f;
                 damageFlashAlpha_ = 1.0f;
                 triggerVoice("takedamage");
                 if (playerHitpoints_ <= 0) {
@@ -1224,6 +1228,7 @@ bool BattleScreen::update(float deltaSeconds) {
                 float amount = (zone.damagePerSecond > 0.0f ? zone.damagePerSecond : -zone.healPerSecond) * delta;
                 if (zone.damagePerSecond > 0.0f) {
                     playerHitpoints_ -= static_cast<int>(std::ceil(amount));
+                    screenShake_ = 0.2f;
                     damageFlashAlpha_ = 1.0f;
                     if (playerHitpoints_ <= 0) {
                         playerHitpoints_ = 0;
@@ -1504,8 +1509,15 @@ bool BattleScreen::render(const Stage& stage, float deltaSeconds,
     stageScale_ = std::max(stage.scale(), 0.0001f);
     const float mapWidth = map_.width * battle::kLogicUnitsPerTile;
     const float mapHeight = map_.height() * battle::kLogicUnitsPerTile;
+    // Screen shake: random camera offset when taking damage/explosion.
+    float shakeTx = 0.0f, shakeTy = 0.0f;
+    if (screenShake_ > 0.0f) {
+        shakeTx = (static_cast<float>(rand()) / RAND_MAX * 2.0f - 1.0f) * screenShake_ * 6.0f;
+        shakeTy = (static_cast<float>(rand()) / RAND_MAX * 2.0f - 1.0f) * screenShake_ * 6.0f;
+        screenShake_ = std::max(0.0f, screenShake_ - deltaSeconds * 6.0f);
+    }
     camera_ = battle::BattleSceneCamera::create(stage.right(), stage.bottom(), mapWidth, mapHeight,
-        cameraFollow_.tileX(), cameraFollow_.tileY());
+        cameraFollow_.tileX() + shakeTx / 48.0f, cameraFollow_.tileY() + shakeTy / 36.0f);
     attackSystem_.renderAim(stage, camera_, playerX_, playerY_, submit,
         [&](float sx,float sy,float& ex,float& ey) {
             float lx=ex*battle::kLogicUnitsPerTile,ly=ey*battle::kLogicUnitsPerTile;

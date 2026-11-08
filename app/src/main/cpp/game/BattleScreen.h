@@ -216,6 +216,7 @@ private:
     bool buttonClick_ = false;
     bool paused_ = false; // бой на паузе
     float deathFadeAlpha_ = 0.0f; // эффект смерти игрока (красный -> черный)
+    float screenShake_ = 0.0f; // экранная встряска при уроне/взрыве
     // Pick-up items spawned on the map (gems, boosts, ...).
     std::vector<std::unique_ptr<battle::Item>> items_;
     // Item respawn queue: picked-up items reappear after a delay.
