@@ -419,6 +419,7 @@ void BattleScreen::resetMatchState() {
     attackJoystickX_ = attackJoystickY_ = 0.0f;
     attackPressed_ = false;
     attackSystem_.resetMatch();
+    attackSystem_.resetSuper();
     requestHome_ = false;
     buttonClick_ = false;
     logicPositionX_ = spawnX_;
@@ -491,12 +492,15 @@ bool BattleScreen::buildHud(SupercellSWF& ui, const Stage& stage, std::string& e
     moveJoystickTravel_ = moveJoystickRadius_;
     attackJoystickCenterX_ = hud_.attackCenter()[0];
     attackJoystickCenterY_ = hud_.attackCenter()[1];
+    superJoystickCenterX_ = hud_.superCenter()[0];
+    superJoystickCenterY_ = hud_.superCenter()[1];
     const auto bounds = [&](float x, float y) {
         return std::array<float, 4>{x - moveJoystickRadius_, y - moveJoystickRadius_,
                                     x + moveJoystickRadius_, y + moveJoystickRadius_};
     };
     moveJoystickBounds_ = bounds(moveJoystickCenterX_, moveJoystickCenterY_);
     attackJoystickBounds_ = bounds(attackJoystickCenterX_, attackJoystickCenterY_);
+    superJoystickBounds_ = bounds(superJoystickCenterX_, superJoystickCenterY_);
     return true;
 }
 
@@ -667,6 +671,9 @@ bool BattleScreen::update(float deltaSeconds) {
     cameraFollow_.update(delta, playerX_, playerY_, canvasWidth_, canvasHeight_,
         map_.width * battle::kLogicUnitsPerTile, map_.height() * battle::kLogicUnitsPerTile);
 
+    // Super charge over time.
+    attackSystem_.updateSuper(delta);
+
     // Items: advance lifetime and pick-up (player walks over the item).
     if (!items_.empty()) {
         const float pickRange = 1.2f;
@@ -820,6 +827,17 @@ bool BattleScreen::pointerDown(float stageX, float stageY, std::int32_t touchId)
         attackSystem_.press();
         return true;
     }
+    if (insideBounds(superJoystickBounds_)) {
+        state.originX = superJoystickCenterX_;
+        state.originY = superJoystickCenterY_;
+        state.control = 4;
+        state.inside = true;
+        pointers_[touchId] = state;
+        if (attackSystem_.isSuperReady()) {
+            attackSystem_.useSuper(playerX_, playerY_);
+        }
+        return true;
+    }
     const float joystickAreaWidth = assets_
         ? static_cast<float>(assets_->joystickAreaWidth()) : 0.0f;
     const bool inMoveArea = stageX >= 0.0f &&
@@ -864,6 +882,10 @@ bool BattleScreen::pointerMove(float stageX, float stageY, std::int32_t touchId)
         found->second.inside = true;
         return true;
     }
+    if (found->second.control == 4) {
+        found->second.inside = true;
+        return true;
+    }
     return false;
 }
 
@@ -887,6 +909,9 @@ bool BattleScreen::pointerUp(float stageX, float stageY, std::int32_t touchId) {
         attackPressed_ = false;
         attackJoystickX_ = attackJoystickY_ = 0.0f;
         attackSystem_.release();
+        return true;
+    }
+    if (control == 4) {
         return true;
     }
     return true;

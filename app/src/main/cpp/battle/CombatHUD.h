@@ -18,6 +18,7 @@ public:
                 const TextField::Draw& textDraw, float pointSize);
     const std::array<float, 2>& moveCenter() const;
     const std::array<float, 2>& attackCenter() const;
+    const std::array<float, 2>& superCenter() const;
     float stickRadius() const;
     bool hitExitButton(float stageX, float stageY) const;
     void exitPointerDown(std::int32_t id, float x, float y);

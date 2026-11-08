@@ -875,4 +875,50 @@ bool BattleAttackSystem::checkHit(float x, float y, float radius) {
     return false;
 }
 
+void BattleAttackSystem::updateSuper(float seconds) {
+    if (superActive_) {
+        superActiveSeconds_ = std::max(0.0f, superActiveSeconds_ - seconds);
+        if (superActiveSeconds_ <= 0.0f) {
+            superActive_ = false;
+            superCharge_ = 0.0f;
+        }
+        return;
+    }
+    if (superCharge_ < 1.0f) {
+        superCharge_ = std::min(1.0f, superCharge_ + seconds / superCooldownSeconds_);
+    }
+}
+
+bool BattleAttackSystem::isSuperReady() const {
+    return superCharge_ >= 1.0f && !superActive_;
+}
+
+void BattleAttackSystem::useSuper(float playerX, float playerY) {
+    if (!isSuperReady() || !attack_) return;
+    superCharge_ = 0.0f;
+    superActive_ = true;
+    superActiveSeconds_ = 3.0f; // super lasts 3 seconds
+
+    // Play the secondary (super) animation.
+    activeAttackAnimation_ = character_->secondaryAttackAnimation;
+    attackAnimationSeconds_ = 0.0f;
+
+    // Voice line for super.
+    queueVoice("useulti", 0.8f);
+
+    __android_log_print(ANDROID_LOG_INFO, kTag,
+        "Titan super used at (%.2f,%.2f) animation=%s", playerX, playerY,
+        character_->secondaryAttackAnimation.c_str());
+}
+
+float BattleAttackSystem::superChargePercent() const {
+    return superCharge_ * 100.0f;
+}
+
+void BattleAttackSystem::resetSuper() {
+    superCharge_ = 0.0f;
+    superActive_ = false;
+    superActiveSeconds_ = 0.0f;
+}
+
 }

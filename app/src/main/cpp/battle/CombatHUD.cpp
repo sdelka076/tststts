@@ -122,6 +122,7 @@ bool CombatHUD::render(float seconds, float moveX, float moveY, bool moving,
 
 const std::array<float, 2>& CombatHUD::moveCenter() const { return centers_[0]; }
 const std::array<float, 2>& CombatHUD::attackCenter() const { return centers_[1]; }
+const std::array<float, 2>& CombatHUD::superCenter() const { return centers_[2]; }
 float CombatHUD::stickRadius() const { return 130.0f * scale_; }
 bool CombatHUD::hitExitButton(float stageX, float stageY) const {
     return bottomRight_ && bottomRight_->hitTestWorld(exitMatrix_, stageX, stageY);

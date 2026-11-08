@@ -74,6 +74,13 @@ public:
     // killcelebration, inleadcelebration, unlock.
     void triggerVoice(const char* slot, float cooldownSeconds = 0.5f);
 
+    // Super (secondary skill): charges over time, unleashed with useSuper().
+    void updateSuper(float seconds);
+    bool isSuperReady() const;
+    void useSuper(float playerX, float playerY);
+    float superChargePercent() const;
+    void resetSuper();
+
 private:
     struct Projectile {
         std::unique_ptr<MovieClip> clip;
@@ -155,6 +162,12 @@ private:
     bool failedSoundSent_ = false;
     std::unordered_map<std::string, float> voiceCooldowns_;
     bool attackAnimationFinished_ = false;
+    // Super (secondary skill) charge: 0.0f..1.0f, charges over time and is
+    // consumed by useSuper(). `superCooldownSeconds_` is the recharge time.
+    float superCharge_ = 0.0f;
+    float superCooldownSeconds_ = 8.0f;
+    bool superActive_ = false;
+    float superActiveSeconds_ = 0.0f;
 };
 
 }
