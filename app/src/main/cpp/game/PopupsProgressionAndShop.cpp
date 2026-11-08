@@ -816,11 +816,13 @@ public:
         }
         // Quick buttons: scroll the track left/right by one screen width.
         if (quickLeft_ && canvas.hit(quickLeft_, "button", x, y)) {
-            setScrollOffset(std::max(0.0f, scrollOffset_ - 400.0f));
+            trophyScrollOffset_ = std::max(0.0f, trophyScrollOffset_ - 400.0f);
+            setScrollOffset(trophyScrollOffset_);
             return true;
         }
         if (quickRight_ && canvas.hit(quickRight_, "button", x, y)) {
-            setScrollOffset(std::min(scrollMax_, scrollOffset_ + 400.0f));
+            trophyScrollOffset_ = std::min(trophyScrollMax_, trophyScrollOffset_ + 400.0f);
+            setScrollOffset(trophyScrollOffset_);
             return true;
         }
         // Trophy container: claim-all or cycle frame.
@@ -837,10 +839,11 @@ public:
             const bool claimed = acc.claimedTrophyRoad.contains(m.index);
             if (unlocked && !claimed) {
                 acc.claimedTrophyRoad.insert(m.index);
-                const float savedOffset = scrollOffset_;
+                const float savedOffset = trophyScrollOffset_;
                 std::string err;
                 rebuild(manager, ctx, err);
                 setScrollOffset(savedOffset);
+                trophyScrollOffset_ = savedOffset;
                 return manager.pushGenericDialog(
                     ctx,
                     popupLoc("TID_RANK_POPUP_TITLE", "TROPHY ROAD"),
@@ -992,6 +995,8 @@ private:
             areaBox = {startX - 20.0f, trackTop - 80.0f, stageW - startX + 20.0f, trackTop + 160.0f};
         }
         popupHide(trackContainer_->movieClip(), {"scroll_area"});
+        trophyScrollClip_ = areaBox;
+        trophyScrollMax_ = std::max(0.0f, contentWidth_ - (areaBox[2] - areaBox[0]));
         setupScroll(ScrollAxis::Horizontal, areaBox, contentWidth_);
 
         // --- Rank marker (rank_icon) ---------------------------------------
@@ -1042,7 +1047,8 @@ private:
             // Center the focus item in the visible area.
             float visibleW = areaBox[2] - areaBox[0];
             float targetOffset = std::max(0.0f, focusX - visibleW * 0.5f + 60.0f);
-            setScrollOffset(std::min(targetOffset, scrollMax_));
+            trophyScrollOffset_ = targetOffset;
+            setScrollOffset(trophyScrollOffset_);
         }
 
         // --- Season timer (bottom right) ------------------------------------
@@ -1115,13 +1121,10 @@ private:
 
     void updateQuickButtons() {
         if (!rankMarker_ || !rankMarker_->movieClip()) return;
-        const float stageW = 0.0f; // placeholder, will use actual below
-        (void)stageW;
-        // We need the stage width — recompute from the scroll viewport position.
-        // Marker screen X = baseX - scrollOffset_.
-        float markerScreenX = markerBaseX_ - scrollOffset_;
+        // Marker screen X = baseX - scrollOffset.
+        float markerScreenX = markerBaseX_ - trophyScrollOffset_;
         // Screen centre — use the scroll clip centre as proxy.
-        float screenMidX = (scrollClip_[0] + scrollClip_[2]) * 0.5f;
+        float screenMidX = (trophyScrollClip_[0] + trophyScrollClip_[2]) * 0.5f;
 
         bool showLeft = false, showRight = false;
         if (markerScreenX > screenMidX + 10.0f) {
@@ -1159,6 +1162,11 @@ private:
     float contentWidth_ = 0.0f;
     int nearestIndex_ = -1;
     float markerBaseX_ = 0.0f;
+
+    // Own scroll state (TitanPopup::scrollOffset_/scrollMax_/scrollClip_ are private).
+    float trophyScrollOffset_ = 0.0f;
+    float trophyScrollMax_ = 0.0f;
+    std::array<float, 4> trophyScrollClip_{0, 0, 0, 0};
 };
 
 // ============================================================================
