@@ -1065,6 +1065,13 @@ bool BattleScreen::update(float deltaSeconds) {
         for (auto& bot : bots_) {
             if (std::hypot(bot.x - playerX_, bot.y - playerY_) < kPlayerSuperRadiusTiles) {
                 bot.hitpoints -= kPlayerSuperDamage;
+                // Показ числа урона над ботом от супер-атаки (псевдокод L: showDamageNumber).
+                DamageNumber dn;
+                dn.x = bot.x;
+                dn.y = bot.y - 1.0f;
+                dn.amount = kPlayerSuperDamage;
+                dn.timer = 1.0f;
+                damageNumbers_.push_back(dn);
                 // Комбо за супер-взрыв.
                 comboTimer_ = 2.0f;
                 ++comboCount_;
@@ -1122,15 +1129,24 @@ bool BattleScreen::update(float deltaSeconds) {
     if (!bots_.empty() && !battleEnded_) {
         constexpr float kSuperChargeRate = 0.125f;    // full charge every ~8 seconds
         constexpr float kSuperRadiusTiles = 2.5f;     // super blast radius
+        constexpr float kRapidFireInterval = 0.15f;   // rapid fire burst interval
         for (auto& bot : bots_) {
             bot.shootTimer_ += delta;
+            bot.rapidFireTimer_ += delta;
             bot.superCharge_ = std::min(1.0f, bot.superCharge_ + kSuperChargeRate * delta);
             // Fire interval by type: Light=0.8s, Medium=1.2s, Heavy=1.6s
             float botFireInterval = 1.2f;
+            int rapidFireBurst = 1;
             switch (bot.type) {
                 case Bot::Type::Light: botFireInterval = 0.8f; break;
                 case Bot::Type::Medium: botFireInterval = 1.2f; break;
-                case Bot::Type::Heavy: botFireInterval = 1.6f; break;
+                case Bot::Type::Heavy: botFireInterval = 1.6f; rapidFireBurst = 3; break; // rapid fire burst
+                case Bot::Type::Boss: botFireInterval = 1.2f; break;
+            }
+            // Initialize rapid fire burst for Heavy bots (псевдокод L: getRapidFireDamage)
+            if (bot.rapidFireRemaining_ == 0 && bot.shootTimer_ >= botFireInterval) {
+                bot.rapidFireRemaining_ = rapidFireBurst;
+                bot.shootTimer_ = 0.0f;
             }
 
             if (bot.superCharge_ >= 1.0f) {
@@ -1166,7 +1182,14 @@ bool BattleScreen::update(float deltaSeconds) {
                     __android_log_print(ANDROID_LOG_INFO, kTag,
                         "Titan bot SUPER blast at (%.2f,%.2f) player out of range", bot.x, bot.y);
                 }
-            } else if (bot.shootTimer_ >= botFireInterval) {
+            } else if (bot.rapidFireRemaining_ > 0 && bot.rapidFireTimer_ >= kRapidFireInterval) {
+                // Rapid fire burst: several shots in quick succession (псевдокод L: getRapidFireDamage).
+                bot.rapidFireTimer_ = 0.0f;
+                bot.rapidFireRemaining_--;
+                attackSystem_.fireBot(bot.x, bot.y, playerX_, playerY_);
+                __android_log_print(ANDROID_LOG_INFO, kTag,
+                    "Titan bot rapid fire at player from (%.2f,%.2f) remaining=%d", bot.x, bot.y, bot.rapidFireRemaining_);
+            } else if (bot.rapidFireRemaining_ == 0 && bot.shootTimer_ >= botFireInterval) {
                 bot.shootTimer_ = 0.0f;
                 attackSystem_.fireBot(bot.x, bot.y, playerX_, playerY_);
                 __android_log_print(ANDROID_LOG_INFO, kTag,

@@ -245,6 +245,8 @@ private:
         float y = 0.0f;
         float facingRadians = 0.0f;
         float shootTimer_ = 0.0f;
+        float rapidFireTimer_ = 0.0f; // rapid fire burst timer (псевдокод L: getRapidFireDamage)
+        int rapidFireRemaining_ = 0; // сколько выстрелов осталось в bursts
         float moveSpeed_ = 2.5f; // cells per second
         float superCharge_ = 0.0f; // 0.0..1.0 super charge
         float gadgetCharge_ = 0.0f; // 0.0..1.0 gadget charge
