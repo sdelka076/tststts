@@ -1122,7 +1122,8 @@ bool BattleScreen::update(float deltaSeconds) {
                 botSuperWarning_ = 0.8f; // show warning for 0.8 seconds
                 const float dist = std::hypot(bot.x - playerX_, bot.y - playerY_);
                 if (dist < kSuperRadiusTiles) {
-                    playerHitpoints_ -= 2;
+                    int superDmg = static_cast<int>(std::ceil(2.0f * waveDamageMultiplier_));
+                    playerHitpoints_ -= superDmg;
                     screenShake_ = 0.4f;
                     if (playerHitpoints_ <= 0) {
                         playerHitpoints_ = 0;
