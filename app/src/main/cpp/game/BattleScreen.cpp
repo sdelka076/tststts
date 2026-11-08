@@ -1591,6 +1591,17 @@ bool BattleScreen::render(const Stage& stage, float deltaSeconds,
                 };
                 submit(7, 0, fgVerts);
             }
+            // Type indicator dot to the left of HP bar
+            const float dotSize = 5.0f;
+            const float dotX = barX - dotSize - 3.0f;
+            const float dotY = barY - barHeight * 0.5f;
+            std::vector<Shape::Vertex> dotVerts = {
+                {dotX, dotY, 0, 0, fgR, fgG, fgB, 1.0f, 0, 0, 0},
+                {dotX + dotSize, dotY, 0, 0, fgR, fgG, fgB, 1.0f, 0, 0, 0},
+                {dotX + dotSize, dotY + dotSize, 0, 0, fgR, fgG, fgB, 1.0f, 0, 0, 0},
+                {dotX, dotY + dotSize, 0, 0, fgR, fgG, fgB, 1.0f, 0, 0, 0},
+            };
+            submit(7, 0, dotVerts);
         }
     }
     const bool moving = std::any_of(pointers_.begin(), pointers_.end(), [](const auto& entry) {
