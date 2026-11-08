@@ -1,4 +1,5 @@
 #include "Popups.h"
+#include "LogicGemOffer.h"
 
 #include "MovieClip.h"
 #include "MovieClipOriginal.h"
@@ -577,6 +578,32 @@ void PopupAccountState::syncFromAvatar(const LogicClientAvatar& avatar, const Ev
         {"gems_pack_360", "360 GEMS", "GEM PACK", "shop_item_resourses_gems", "", "", "", 3, 0, 0, 360, 3, 0, 360},
         {"coins_pack_1200", "1200 COINS", "COIN PACK", "shop_item_resourses_coins", "", "", "", 3, 1, 140, 1200, 2, 1200, 0},
     };
+
+    // Assign LogicGemOffer to shop offers (псевдокод L: LogicGemOffer).
+    // Каждый оффер описывает, что именно получит игрок при покупке.
+    auto setGemOffer = [&](std::string_view id, int type, int count,
+                           std::string dataRef, int extraData) {
+        gemOffers.emplace(std::string(id), LogicGemOffer(type, count, std::move(dataRef), extraData));
+    };
+
+    setGemOffer("gems_pack_80", 0, 80, "", 16);      // алмазы (extraData=16)
+    setGemOffer("gems_pack_360", 0, 360, "", 16);     // алмазы
+    setGemOffer("coins_pack_1200", 0, 1200, "", 1);   // монеты
+    setGemOffer("special_coin_shower", 0, 2500, "", 1); // монеты
+    setGemOffer("box_big_gems", 3, 1, "", 0);         // коробка (базовый дроп из гачи)
+    setGemOffer("box_mega_gems", 3, 2, "", 0);        // мега-коробка (2 дропа)
+    setGemOffer("special_s6_mega", 3, 3, "", 0);      // 3x MEGA BOX
+    setGemOffer("daily_free_box", 3, 1, "", 0);       // бесплатный бокс
+    setGemOffer("daily_big_box", 3, 1, "", 0);        // большой бокс
+
+    // Skin offers — тип Skin (4), dataRef = имя скина.
+    setGemOffer("skin_featured_1", 4, 1, "skin_colt_featured", 0);
+    setGemOffer("skin_featured_2", 4, 1, "skin_bull_supercell", 0);
+    setGemOffer("star_skin_1", 4, 1, "skin_brock_star", 0);
+
+    // Brawler offers — тип Brawler (3), dataRef = имя бравлера.
+    setGemOffer("brawler_colt", 3, 1, "Colt", 0);
+    setGemOffer("brawler_bull", 3, 1, "Bull", 0);
 
     // Seed Recommended Clubs
     const auto badgeAt = [&](std::size_t idx) -> std::string {

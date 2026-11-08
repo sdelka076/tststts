@@ -18,6 +18,8 @@
 
 namespace titan {
 
+class LogicGemOffer;
+
 struct PopupBattleLaunchRequest {
     std::string modeName;
     std::string mapName;
@@ -308,6 +310,8 @@ public:
     std::array<std::string, 5> equippedPins{};
 
     std::vector<ShopOfferItem> shopOffers;
+    // LogicGemOffer по ID оффера (псевдокод L): описывает содержимое покупки.
+    std::unordered_map<std::string, LogicGemOffer> gemOffers;
     std::vector<FriendEntryData> friends;
     std::vector<FriendEntryData> suggestedFriends;
     std::vector<FriendEntryData> friendRequests;
@@ -495,7 +499,8 @@ std::unique_ptr<TitanPopup> createGenericDialogPopup(std::string title, std::str
                                                      std::string okLabel,
                                                      std::function<void()> onConfirm = {});
 std::unique_ptr<TitanPopup> createGatchaDropPopup(std::string offerId,
-                                                  std::string forcedDrops = {});
+                                                  std::string forcedDrops = {},
+                                                  std::unique_ptr<LogicGemOffer> gemOffer = {});
 std::unique_ptr<TitanPopup> createProgressionOrShopPopup(const PopupRequest& request);
 std::unique_ptr<TitanPopup> createSocialOrModePopup(const PopupRequest& request);
 

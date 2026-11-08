@@ -1,4 +1,5 @@
 #include "Popups.h"
+#include "LogicGemOffer.h"
 
 #include "MovieClip.h"
 #include "SupercellSWF.h"
@@ -1480,7 +1481,7 @@ public:
                 manager.pop(&ctx);
                 return true;
             }
-            const auto offer = acc.shopOffers[static_cast<std::size_t>(offerIdx_)];
+            const auto& offer = acc.shopOffers[static_cast<std::size_t>(offerIdx_)];
             if (offer.currency == 1 && acc.diamonds < offer.price) {
                 return manager.pushGenericDialog(ctx, "NOT ENOUGH GEMS",
                     "Claim the FREE Gem Packs in the Resources tab!");
@@ -1492,22 +1493,77 @@ public:
                 return manager.pushGenericDialog(ctx, "NOT ENOUGH STAR POINTS",
                     popupLoc("TID_NOT_ENOUGH_LEGENDARY_TROPHIES", "Not enough Star Points!"));
             }
+
+            // Проверяем оффер через LogicGemOffer (псевдокод L), если он задан.
+            auto gemIt = acc.gemOffers.find(offer.id);
+            const LogicGemOffer* gemOffer = gemIt != acc.gemOffers.end() ? &gemIt->second : nullptr;
+            if (gemOffer && !gemOffer->isValid()) {
+                return manager.pushGenericDialog(ctx, "OFFER NOT AVAILABLE",
+                    "This offer is not available for your account.");
+            }
+
             if (offer.currency == 1) acc.diamonds -= offer.price;
             else if (offer.currency == 2) acc.gold -= offer.price;
             else if (offer.currency == 3) acc.starPoints -= offer.price;
 
-            acc.gold += offer.rewardCoins;
-            acc.diamonds += offer.rewardGems;
-            if (offer.rewardGems == 0) acc.purchasedOffers.insert(offer.id);
+            // Применяем LogicGemOffer к аккаунту вместо прямой правки полей.
+            if (gemOffer) {
+                applyGemOfferToAccount(acc, *gemOffer);
+                if (gemOffer->dropType() != 2) // не монеты — оффер считается купленным
+                    acc.purchasedOffers.insert(offer.id);
+            } else {
+                // Старое поведение для офферов без LogicGemOffer.
+                acc.gold += offer.rewardCoins;
+                acc.diamonds += offer.rewardGems;
+                if (offer.rewardGems == 0) acc.purchasedOffers.insert(offer.id);
+            }
             ++acc.revision;
-            // Purchased offers open the original GatchaDrop screen: the box
-            // appears and every drop is animated, exactly like
-            // HomeScreen::performGatcha(boxIndex).
+
+            // Открываем экран гачи с анимацией дропа.
             const std::string offerId = offer.id;
             manager.pop(&ctx);
             return manager.open({PopupKind::GatchaDrop, offerId}, ctx);
         }
         return false;
+    }
+
+    // Применяет LogicGemOffer к состоянию аккаунта (псевдокод: GatchaDrop::doDrop).
+    static void applyGemOfferToAccount(PopupAccountState& acc, const LogicGemOffer& offer) {
+        switch (static_cast<OfferType>(offer.type)) {
+            case OfferType::Brawler:
+                if (!offer.dataRef.empty())
+                    acc.inventoryHeroes.insert(offer.dataRef);
+                break;
+            case OfferType::Skin:
+                if (!offer.dataRef.empty())
+                    acc.unlockedSkins.insert(offer.dataRef);
+                break;
+            case OfferType::Item:
+                // Гаджет / стилу пауэр — dataRef содержит имя героя, extraData — иконку.
+                if (!offer.dataRef.empty()) {
+                    acc.equippedGadget[offer.dataRef] = std::to_string(offer.extraData);
+                }
+                break;
+            case OfferType::HeroPowerPoints:
+                acc.powerPoints += offer.count;
+                break;
+            case OfferType::Emote:
+                if (!offer.dataRef.empty())
+                    acc.unlockedEmotes.insert(offer.dataRef);
+                break;
+            case OfferType::HeroRarity:
+                // Редкость бравлера — конвертируем в очки силы.
+                acc.powerPoints += offer.count * 10;
+                break;
+            default:
+                // Валюта и прочее — добавляем монеты/алмазы по типу.
+                if (offer.extraData == 16) { // алмазы
+                    acc.diamonds += offer.count;
+                } else {
+                    acc.gold += offer.count;
+                }
+                break;
+        }
     }
 
 private:

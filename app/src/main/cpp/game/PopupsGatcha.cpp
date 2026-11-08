@@ -1,4 +1,5 @@
 #include "Popups.h"
+#include "LogicGemOffer.h"
 
 #include "MovieClip.h"
 #include "SupercellSWF.h"
@@ -190,8 +191,11 @@ bool fillSummaryIcon(MovieClip& root, SupercellSWF& ui, const TallyEntry& entry)
 
 class GatchaDropPopup final : public TitanPopup {
 public:
-    GatchaDropPopup(std::string offerId, std::string forcedDrops)
-        : offerId_(std::move(offerId)), forcedDrops_(std::move(forcedDrops)) {
+    GatchaDropPopup(std::string offerId, std::string forcedDrops = {},
+                    std::unique_ptr<LogicGemOffer> gemOffer = {})
+        : offerId_(std::move(offerId)),
+          forcedDrops_(std::move(forcedDrops)),
+          gemOffer_(std::move(gemOffer)) {
         rng_ = static_cast<std::uint32_t>(
             (std::chrono::steady_clock::now().time_since_epoch().count() >> 8) & 0x7fffffffu) | 1u;
     }
@@ -253,11 +257,31 @@ private:
         for (std::size_t i = 0; i < offers.size(); ++i) {
             if (offers[i].id == offerId_) {
                 boxIndex_ = static_cast<int>(i);
-                offer_ = offers[i];
+                const auto& src = offers[i];
+                offer_ = ShopOfferItem{};
+                offer_.id = src.id;
+                offer_.title = src.title;
+                offer_.subtitle = src.subtitle;
+                offer_.cardExport = src.cardExport;
+                offer_.iconExport = src.iconExport;
+                offer_.rewardHero = src.rewardHero;
+                offer_.rewardSkin = src.rewardSkin;
+                offer_.section = src.section;
+                offer_.currency = src.currency;
+                offer_.price = src.price;
+                offer_.amount = src.amount;
+                offer_.imageFrame = src.imageFrame;
+                offer_.rewardCoins = src.rewardCoins;
+                offer_.rewardGems = src.rewardGems;
+                gemOffer_ = acc.gemOffers.contains(src.id)
+                    ? std::make_unique<LogicGemOffer>(acc.gemOffers.at(src.id))
+                    : nullptr;
                 return;
             }
         }
         boxIndex_ = -1;
+        offer_ = ShopOfferItem{};
+        gemOffer_ = nullptr;
         // No offer id (HUD shortcut): show a generic box drop.
         offer_ = ShopOfferItem{};
         offer_.id = "generic_box";
@@ -399,12 +423,24 @@ private:
         ++acc.revision;
     }
 
+    // Drop generation from a LogicGemOffer (псевдокод L: GatchaDrop::doDrop).
+    void rollFromGemOffer(const LogicGemOffer& offer, const PopupContext& ctx);
+
     // ---------------- drop generation ------------------------------------
     void roll(PopupManager&, const PopupContext& ctx) {
         auto& acc = PopupAccountState::instance();
         drops_.clear();
         bonusDrops_ = 0;
         if (rng_ == 0u) rng_ = 0x9e3779b9u;
+
+        // Если задан LogicGemOffer — генерируем дропы из него (псевдокод L),
+        // а не случайным броском из таблицы наград.
+        if (gemOffer_) {
+            rollFromGemOffer(*gemOffer_, ctx);
+            __android_log_print(ANDROID_LOG_INFO, "BrawlClientv36",
+                "GatchaDrop gemOffer=%s drops=%zu", gemOffer_->toString().c_str(), drops_.size());
+            return;
+        }
 
         const auto& heroes = ctx.avatar.heroCatalog().heroes();
         const auto& catalog = PopupDataCatalog::instance();
@@ -793,10 +829,73 @@ private:
     GUIContainer* summaryButton_ = nullptr;
     GUIContainer* againButton_ = nullptr;
     GUIContainer* collectButton_ = nullptr;
+    std::unique_ptr<LogicGemOffer> gemOffer_;
 };
 
-std::unique_ptr<TitanPopup> createGatchaDropPopup(std::string offerId, std::string forcedDrops) {
-    return std::make_unique<GatchaDropPopup>(std::move(offerId), std::move(forcedDrops));
+// Generates drops from a LogicGemOffer (псевдокод L: LogicGemOffer + GatchaDrop::doDrop).
+void GatchaDropPopup::rollFromGemOffer(const LogicGemOffer& offer, const PopupContext& ctx) {
+    auto& acc = PopupAccountState::instance();
+    const auto& heroes = ctx.avatar.heroCatalog().heroes();
+
+    auto heroByName = [&](const std::string& name) -> const CatalogHero* {
+        for (const auto& h : heroes) if (h.name == name) return &h;
+        return nullptr;
+    };
+
+    auto addDrop = [&](DropType type, int amount, std::string hero, std::string icon) {
+        TallyEntry entry;
+        entry.type = type;
+        entry.amount = amount;
+        entry.hero = std::move(hero);
+        entry.icon = std::move(icon);
+        applyAccountDrop(entry);
+        mergeDrop(entry);
+    };
+
+    switch (static_cast<OfferType>(offer.type)) {
+        case OfferType::Brawler: {
+            const auto* hero = heroByName(offer.dataRef);
+            addDrop(DropType::Brawler, 1, offer.dataRef,
+                hero ? hero->icon : std::string{});
+            break;
+        }
+        case OfferType::Skin: {
+            addDrop(DropType::Skin, 1, std::string{}, offer.dataRef);
+            break;
+        }
+        case OfferType::Item: {
+            addDrop(DropType::Gadget, 1, offer.dataRef,
+                std::to_string(offer.extraData));
+            break;
+        }
+        case OfferType::HeroPowerPoints: {
+            addDrop(DropType::PowerPoints, offer.count, std::string{}, std::string{});
+            break;
+        }
+        case OfferType::Emote: {
+            addDrop(DropType::Emote, 1, std::string{}, offer.dataRef);
+            break;
+        }
+        case OfferType::HeroRarity: {
+            addDrop(DropType::Coins, offer.count * 10, std::string{}, std::string{});
+            break;
+        }
+        default: {
+            // Валюта: 16 = алмазы, иначе монеты.
+            if (offer.extraData == 16) {
+                addDrop(DropType::Gems, offer.count, std::string{}, std::string{});
+            } else {
+                addDrop(DropType::Coins, offer.count, std::string{}, std::string{});
+            }
+            break;
+        }
+    }
+}
+
+std::unique_ptr<TitanPopup> createGatchaDropPopup(std::string offerId, std::string forcedDrops,
+                                                  std::unique_ptr<LogicGemOffer> gemOffer) {
+    return std::make_unique<GatchaDropPopup>(std::move(offerId), std::move(forcedDrops),
+                                             std::move(gemOffer));
 }
 
 } // namespace titan
