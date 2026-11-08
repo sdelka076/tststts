@@ -3087,12 +3087,19 @@ bool GameStateManager::pointerUp(float stageX, float stageY, std::int32_t touchI
             activeBattleLocation_ = *selected;
             selectedHomeLocation_ = *selected;
             updateHomeSelectedEvent();
-            __android_log_print(ANDROID_LOG_INFO, "BrawlClientv36",
-                "Event battle launch mode=%s location=%s map=%s theme=%s",
-                selectedEventMode_.c_str(), selected->name.c_str(), selected->map.c_str(),
-                selected->theme.c_str());
-            pendingState_ = StateId::Battle;
-            hasPendingState_ = true;
+            // Fake matchmaking: open WaitingPopup first, then start the battle
+            // when it closes. The player can quit the search at any time.
+            if (popupManager_ && !popupManager_->isOpen()) {
+                PopupRequest request{PopupKind::WaitingPopup};
+                request.intParam = 1;   // players
+                request.secondaryParam = "8"; // maxPlayers
+                if (popupManager_->open(request, popupContext())) {
+                    battleAfterMatchmaking_ = true;
+                    __android_log_print(ANDROID_LOG_INFO, "BrawlClientv36",
+                        "Titan play requested, opening WaitingPopup before battle");
+                }
+            }
+            return handled;
         }
         return handled;
     }
@@ -3291,6 +3298,23 @@ void GameStateManager::processPopupRequests() {
         const PopupRequest request = *pendingPopup_;
         pendingPopup_.reset();
         openPopupInternal(request);
+    }
+    // Fake matchmaking finished: WaitingPopup was closed (quit or timeout),
+    // now start the actual battle.
+    if (battleAfterMatchmaking_ && !popupManager_->isOpen()) {
+        battleAfterMatchmaking_ = false;
+        const EventLocation* selected = eventCatalog_.chooseBattleLocation(selectedEventMode_);
+        if (selected) {
+            activeBattleLocation_ = *selected;
+            selectedHomeLocation_ = *selected;
+            updateHomeSelectedEvent();
+            __android_log_print(ANDROID_LOG_INFO, "BrawlClientv36",
+                "Titan matchmaking finished, launching battle mode=%s map=%s theme=%s",
+                selectedEventMode_.c_str(), selected->name.c_str(),
+                selected->theme.c_str());
+            pendingState_ = StateId::Battle;
+            hasPendingState_ = true;
+        }
     }
 }
 
