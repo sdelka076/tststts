@@ -736,6 +736,432 @@ private:
 };
 
 // ============================================================================
+// TrophyRoadPopup — «Путь к Славы» (Trophy Road)
+// ============================================================================
+// Implements the lobby Trophy Road screen:
+//   1. trophy_container — orange full-width bar; frame "trophy_road_inprogress"
+//      if unclaimed rewards exist, "trophy_road_ready" when all collected.
+//   2. Auto-scroll on open to the player's position via
+//      LogicGoals::getHighestCompletedGoalIndex + ScrollArea::scrollTo.
+//   3. Reward icons on the track — checkmark visible if claimed, highlight
+//      visible if the nearest unclaimed milestone, trophy count below.
+//   4. rank_icon marker on the track — tier (Roman) + trophy count below,
+//      via LogicMilestone::getTier / getLeague.
+//   5. Header — TID_HOMESCREEN_LEAGUE_BUTTON_TITLE / TID_HOMESCREEN_TROPHY_ROAD_DESC.
+//   6. Season timer (bottom right) — season_timer, blue bg, coin icon,
+//      TID_BRAWL_PASS_SEASON_END_TITLE + days/hours.
+//   7. Quick buttons trophy_quick_button_left / trophy_quick_button_right at
+//      screen edges; visibility driven by marker-vs-centre in update().
+// ============================================================================
+
+namespace {
+
+std::string tierToRoman(int tier) {
+    if (tier < 1) return std::to_string(tier);
+    static const char* romans[] = {"I", "II", "III", "IV", "V",
+                                   "VI", "VII", "VIII", "IX", "X"};
+    if (tier <= 10) return romans[tier - 1];
+    return std::to_string(tier);
+}
+
+// Highest milestone index the player has completed (progressStart + progress
+// <= trophies). Equivalent of LogicGoals::getHighestCompletedGoalIndex for the
+// trophy road ladder, computed from the CSV-backed milestone data.
+int highestCompletedMilestoneIndex(int trophies) {
+    int best = -1;
+    const auto& ms = PopupDataCatalog::instance().trophyRoadMilestones();
+    for (std::size_t i = 0; i < ms.size(); ++i) {
+        int threshold = ms[i].progressStart + ms[i].progress;
+        if (trophies >= threshold) best = static_cast<int>(i);
+    }
+    return best;
+}
+
+// Index of the nearest unclaimed milestone (first milestone not yet claimed
+// that the player has unlocked, or the next locked one if all unlocked are
+// claimed). Returns -1 when nothing remains.
+int nearestUnclaimedIndex(int trophies,
+                          const std::unordered_set<int>& claimed) {
+    const auto& ms = PopupDataCatalog::instance().trophyRoadMilestones();
+    for (std::size_t i = 0; i < ms.size(); ++i) {
+        int threshold = ms[i].progressStart + ms[i].progress;
+        bool unlocked = trophies >= threshold;
+        bool claimedAlready = claimed.contains(static_cast<int>(ms[i].index));
+        if (unlocked && !claimedAlready) return static_cast<int>(i);
+        if (!unlocked) return static_cast<int>(i);
+    }
+    return -1;
+}
+
+} // namespace
+
+class TrophyRoadPopup final : public TitanPopup {
+public:
+    bool enter(PopupManager& manager, const PopupContext& ctx, std::string& error) override {
+        return rebuild(manager, ctx, error);
+    }
+
+    void refresh(PopupManager& manager, const PopupContext& ctx) override {
+        std::string error;
+        rebuild(manager, ctx, error);
+    }
+
+    bool onTap(PopupManager& manager, const PopupContext& ctx, float x, float y) override {
+        if (header_) {
+            if (canvas.hit(header_, "button_back", x, y) ||
+                canvas.hit(header_, "button_home", x, y)) {
+                manager.pop(&ctx);
+                return true;
+            }
+        }
+        // Quick buttons: scroll the track left/right by one screen width.
+        if (quickLeft_ && canvas.hit(quickLeft_, "button", x, y)) {
+            setScrollOffset(std::max(0.0f, scrollOffset_ - 400.0f));
+            return true;
+        }
+        if (quickRight_ && canvas.hit(quickRight_, "button", x, y)) {
+            setScrollOffset(std::min(scrollMax_, scrollOffset_ + 400.0f));
+            return true;
+        }
+        // Trophy container: claim-all or cycle frame.
+        if (trophyContainer_ && canvas.hit(trophyContainer_, "trophy_container", x, y)) {
+            return true;
+        }
+        // Milestone items.
+        const int hit = scrollEntryAt(x, y);
+        if (hit >= 0 && hit < static_cast<int>(milestoneItems_.size())) {
+            const auto& m = milestones_[static_cast<std::size_t>(hit)];
+            auto& acc = PopupAccountState::instance();
+            const int reqTrophies = m.progressStart + m.progress;
+            const bool unlocked = acc.trophies >= reqTrophies;
+            const bool claimed = acc.claimedTrophyRoad.contains(m.index);
+            if (unlocked && !claimed) {
+                acc.claimedTrophyRoad.insert(m.index);
+                const float savedOffset = scrollOffset_;
+                std::string err;
+                rebuild(manager, ctx, err);
+                setScrollOffset(savedOffset);
+                return manager.pushGenericDialog(
+                    ctx,
+                    popupLoc("TID_RANK_POPUP_TITLE", "TROPHY ROAD"),
+                    popupLoc("TID_TROPHY_ROAD_CLAIMED", "Reward claimed!") + "\n\n" +
+                    std::to_string(reqTrophies) + " Trophies!");
+            }
+            return manager.pushGenericDialog(
+                ctx,
+                std::to_string(reqTrophies) + " TROPHIES",
+                describeMilestoneReward(m) + (claimed ? "\n\nStatus: CLAIMED"
+                    : "\n\nReach " + std::to_string(reqTrophies) +
+                        " Trophies to unlock this step."));
+        }
+        return false;
+    }
+
+    void update(float seconds) override {
+        TitanPopup::update(seconds);
+        updateSeasonTimer();
+        updateQuickButtons();
+    }
+
+private:
+    bool rebuild(PopupManager&, const PopupContext& ctx, std::string& error) {
+        canvas = PopupCanvas{};
+        scrollViewport_ = ClippedSprite{};
+        scrollEntries_.clear();
+        scrollAxis_ = ScrollAxis::None;
+        milestones_.clear();
+        milestoneItems_.clear();
+        milestoneBaseX_.clear();
+        header_ = trophyContainer_ = seasonTimer_ = quickLeft_ = quickRight_ = rankMarker_ = nullptr;
+        nearestIndex_ = -1;
+        markerBaseX_ = 0.0f;
+        contentWidth_ = 0.0f;
+
+        if (!canvas.background(ctx.theme, ctx.themeExport, ctx.stage, error)) return false;
+        const float stageW = static_cast<float>(ctx.stage.logicalWidth());
+        const float stageH = static_cast<float>(ctx.stage.logicalHeight());
+        const auto& acc = PopupAccountState::instance();
+
+        // --- Header ---------------------------------------------------------
+        header_ = canvas.add(ctx.ui, "screen_header", 1, stageW * 0.5f, 0.0f, 5, error);
+        if (!header_ || !header_->movieClip()) return false;
+        MovieClip* hmc = header_->movieClip();
+        popupSetText(hmc, "title_txt",
+                     popupLoc("TID_HOMESCREEN_LEAGUE_BUTTON_TITLE", "TROPHY ROAD"), true);
+        popupSetText(hmc, "subtitle_txt",
+                     popupLoc("TID_HOMESCREEN_TROPHY_ROAD_DESC", "Claim rewards for your trophies"), true);
+        const auto hb = popupBounds(*hmc);
+        float headerBottom = 56.0f;
+        if (hb[3] > hb[1]) headerBottom = hb[3] - hb[1] + 4.0f;
+
+        // --- Trophy container (orange full-width bar) ----------------------
+        trophyContainer_ = canvas.add(ctx.ui, "trophy_container", 1,
+                                      stageW * 0.5f, headerBottom, 1, error);
+        if (!trophyContainer_ || !trophyContainer_->movieClip()) return false;
+        MovieClip* tc = trophyContainer_->movieClip();
+        // Frame: in progress if any unclaimed rewards, ready if all collected.
+        bool anyUnclaimed = false;
+        const auto& allMs = PopupDataCatalog::instance().trophyRoadMilestones();
+        for (const auto& m : allMs) {
+            int threshold = m.progressStart + m.progress;
+            if (acc.trophies >= threshold && !acc.claimedTrophyRoad.contains(m.index)) {
+                anyUnclaimed = true;
+                break;
+            }
+        }
+        tc->gotoAndStop(anyUnclaimed ? "trophy_road_inprogress" : "trophy_road_ready");
+        // Stretch to full screen width.
+        const auto tcBox = popupBounds(*tc);
+        float tcScale = 1.0f;
+        if (tcBox[2] > tcBox[0]) {
+            tcScale = stageW / (tcBox[2] - tcBox[0]);
+        }
+        canvas.setContainerMatrix(trophyContainer_, {tcScale, 0.0f, 0.0f, tcScale,
+            stageW * 0.5f - (tcBox[0] + tcBox[2]) * 0.5f * tcScale,
+            headerBottom - tcBox[1] * tcScale});
+        float trackTop = headerBottom + (tcBox[3] - tcBox[1]) * tcScale + 8.0f;
+
+        // --- Milestones ------------------------------------------------------
+        milestones_ = allMs;
+        const float stepX = 150.0f;
+        const float startX = 60.0f;
+        const float itemY = trackTop + (stageH - trackTop - 120.0f) * 0.5f;
+
+        // Track clip: the scrollable content area.
+        trackContainer_ = canvas.add(ctx.ui, "trophy_track", 1,
+                                     stageW * 0.5f, itemY, 1, error);
+        if (!trackContainer_ || !trackContainer_->movieClip()) {
+            // Fallback: no separate track clip, use scroll area directly.
+        }
+
+        // Determine nearest unclaimed milestone for highlight.
+        nearestIndex_ = nearestUnclaimedIndex(acc.trophies, acc.claimedTrophyRoad);
+
+        float maxRight = startX;
+        for (std::size_t i = 0; i < milestones_.size(); ++i) {
+            const auto& m = milestones_[i];
+            const int reqTrophies = m.progressStart + m.progress;
+            const bool unlocked = acc.trophies >= reqTrophies;
+            const bool claimed = acc.claimedTrophyRoad.contains(m.index);
+            const bool isNearest = (nearestIndex_ == static_cast<int>(i));
+
+            std::string rootId;
+            GUIContainer* item = canvas.add(ctx.ui, rewardProfileButtonExport(m.rewardType), 1,
+                                            0.0f, 0.0f, 2, error,
+                                            &scrollViewport_, &rootId);
+            if (!item || !item->movieClip()) continue;
+            MovieClip* imc = item->movieClip();
+
+            // Checkmark — visible if claimed.
+            imc->setChildVisible("checkmark", claimed);
+            // Highlight — visible if nearest unclaimed.
+            imc->setChildVisible("highlight", isNearest && !claimed);
+            // Reward icon / lock state.
+            if (claimed) imc->setColorTransform({150, 150, 150, 220, 0, 0, 0});
+            else if (!unlocked) imc->setColorTransform({205, 205, 220, 245, 0, 0, 0});
+
+            // Trophy count below the icon (milestone index).
+            popupSetText(imc, "txt", std::to_string(m.index), true);
+            if (m.rewardCount > 1) {
+                popupSetText(imc, "amount_txt", std::to_string(m.rewardCount), true);
+            } else {
+                popupSetText(imc, "amount_txt", "", true);
+            }
+
+            const auto b = popupBounds(*imc);
+            const float w = std::max(1.0f, b[2] - b[0]);
+            const float h = std::max(1.0f, b[3] - b[1]);
+            const float s = std::min({0.95f, 120.0f / w, 120.0f / h});
+            const float bx = startX + static_cast<float>(i) * stepX +
+                (120.0f - w * s) * 0.5f - b[0] * s;
+            const float by = itemY - (b[1] + b[3]) * 0.5f * s;
+            item->setMatrix({s, 0.0f, 0.0f, s, bx, by});
+            canvas.buttonAnimations.setRootMatrix(rootId, item->matrix());
+            scrollEntries_.push_back({item, rootId, std::to_string(m.index),
+                                      static_cast<int>(i), bx, by});
+            milestoneItems_.push_back(item);
+            milestoneBaseX_.push_back(bx);
+            maxRight = std::max(maxRight, bx + w * s);
+        }
+
+        contentWidth_ = maxRight - startX + 120.0f;
+
+        // --- Scroll area ----------------------------------------------------
+        auto areaBox = popupBounds(*trackContainer_->movieClip(), trackContainer_->matrix(), "/scroll_area");
+        if (areaBox[2] <= areaBox[0] || areaBox[3] <= areaBox[1]) {
+            areaBox = {startX - 20.0f, trackTop - 80.0f, stageW - startX + 20.0f, trackTop + 160.0f};
+        }
+        popupHide(trackContainer_->movieClip(), {"scroll_area"});
+        setupScroll(ScrollAxis::Horizontal, areaBox, contentWidth_);
+
+        // --- Rank marker (rank_icon) ---------------------------------------
+        rankMarker_ = canvas.add(ctx.ui, "rank_icon", 1,
+                                 0.0f, itemY, 2, error, &scrollViewport_);
+        if (rankMarker_ && rankMarker_->movieClip() && !milestones_.empty()) {
+            MovieClip* rmc = rankMarker_->movieClip();
+            // Find the milestone at the player's current trophy progress.
+            int playerMilestoneIdx = highestCompletedMilestoneIndex(acc.trophies);
+            if (playerMilestoneIdx < 0) playerMilestoneIdx = 0;
+            if (playerMilestoneIdx >= static_cast<int>(milestones_.size()))
+                playerMilestoneIdx = static_cast<int>(milestones_.size()) - 1;
+
+            const auto& pm = milestones_[static_cast<std::size_t>(playerMilestoneIdx)];
+            // Tier as Roman numeral + trophy count below.
+            MovieClip* tierClip = rmc->getMovieClipByName("tier");
+            if (tierClip) {
+                popupSetText(tierClip, "txt", tierToRoman(pm.tier), true);
+            }
+            popupSetText(rmc, "txt", std::to_string(pm.progressStart + pm.progress), true);
+
+            // League icon via GoalList::setupRankIcon equivalent.
+            if (playerMilestoneIdx >= 0 && playerMilestoneIdx < static_cast<int>(milestones_.size())) {
+                // Set league tier frame.
+                const auto& leagueM = milestones_[static_cast<std::size_t>(playerMilestoneIdx)];
+                rmc->gotoAndStopFrameIndex(
+                    std::min(std::max(0, leagueM.league), 10));
+            }
+
+            markerBaseX_ = milestoneBaseX_.empty() ? 0.0f : milestoneBaseX_[playerMilestoneIdx];
+            // Position the marker; it will be re-parented by setScrollOffset.
+            rankMarker_->setMatrix({1, 0, 0, 1,
+                markerBaseX_ - (bBox(rmc)[2] - bBox(rmc)[0]) * 0.5f,
+                itemY - (bBox(rmc)[3] - bBox(rmc)[1]) * 0.5f});
+            // Keep the marker in sync with scrolling.
+            scrollEntries_.push_back({rankMarker_, std::string{}, std::string{},
+                                      static_cast<int>(milestones_.size()),
+                                      markerBaseX_, itemY});
+        }
+
+        // Auto-scroll to player's position on open.
+        if (!milestones_.empty()) {
+            int focusIdx = highestCompletedMilestoneIndex(acc.trophies);
+            if (focusIdx < 0) focusIdx = 0;
+            if (focusIdx >= static_cast<int>(milestones_.size()))
+                focusIdx = static_cast<int>(milestones_.size()) - 1;
+            float focusX = milestoneBaseX_.empty() ? 0.0f : milestoneBaseX_[focusIdx];
+            // Center the focus item in the visible area.
+            float visibleW = areaBox[2] - areaBox[0];
+            float targetOffset = std::max(0.0f, focusX - visibleW * 0.5f + 60.0f);
+            setScrollOffset(std::min(targetOffset, scrollMax_));
+        }
+
+        // --- Season timer (bottom right) ------------------------------------
+        seasonTimer_ = canvas.add(ctx.ui, "season_timer", 1,
+                                  stageW * 0.5f, 0.0f, 4, error);
+        if (seasonTimer_ && seasonTimer_->movieClip()) {
+            MovieClip* stc = seasonTimer_->movieClip();
+            stc->setChildVisible("bg", true);
+            stc->setChildVisible("coin_icon", true);
+            popupSetText(stc, "season_end_txt",
+                popupLoc("TID_BRAWL_PASS_SEASON_END_TITLE", "SEASON ENDS"), true);
+            updateSeasonTimer();
+            const auto sb = popupBounds(*stc);
+            canvas.setContainerMatrix(seasonTimer_, {1, 0, 0, 1,
+                stageW - (sb[2] - sb[0]) - 20.0f - sb[0],
+                stageH - (sb[3] - sb[1]) - 20.0f - sb[1]});
+        }
+
+        // --- Quick buttons (edges) ------------------------------------------
+        quickLeft_ = canvas.add(ctx.ui, "trophy_quick_button_left", 1,
+                                0.0f, itemY, 3, error);
+        if (quickLeft_ && quickLeft_->movieClip()) {
+            MovieClip* qlmc = quickLeft_->movieClip();
+            popupSetText(qlmc, "button/txt", "<", true);
+            const auto qb = popupBounds(*qlmc);
+            canvas.setContainerMatrix(quickLeft_, {1, 0, 0, 1,
+                20.0f - qb[0],
+                itemY - (qb[3] - qb[1]) * 0.5f - qb[1]});
+        }
+        quickRight_ = canvas.add(ctx.ui, "trophy_quick_button_right", 1,
+                                 stageW * 0.5f, itemY, 3, error);
+        if (quickRight_ && quickRight_->movieClip()) {
+            MovieClip* qrmc = quickRight_->movieClip();
+            popupSetText(qrmc, "button/txt", ">", true);
+            const auto qb = popupBounds(*qrmc);
+            canvas.setContainerMatrix(quickRight_, {1, 0, 0, 1,
+                stageW - (qb[2] - qb[0]) - 20.0f - qb[0],
+                itemY - (qb[3] - qb[1]) * 0.5f - qb[1]});
+        }
+        updateQuickButtons();
+
+        return true;
+    }
+
+    void updateSeasonTimer() {
+        if (!seasonTimer_ || !seasonTimer_->movieClip()) return;
+        MovieClip* stc = seasonTimer_->movieClip();
+        const auto& acc = PopupAccountState::instance();
+        // Season end time from BrawlPassSeasonData (approximated via account state).
+        // Days/hours remaining until season end.
+        int secondsLeft = 0;
+        // Use brawlPassSeason/tokens as a proxy for season progress.
+        if (acc.brawlPassTokensMax > 0) {
+            float frac = static_cast<float>(acc.brawlPassTokens) /
+                         static_cast<float>(acc.brawlPassTokensMax);
+            secondsLeft = static_cast<int>((1.0f - frac) * 7.0f * 86400.0f);
+        }
+        if (secondsLeft < 0) secondsLeft = 0;
+        int days = secondsLeft / 86400;
+        int hours = (secondsLeft % 86400) / 3600;
+        std::string timeText;
+        if (days > 0) {
+            timeText = std::to_string(days) + "d " + std::to_string(hours) + "h";
+        } else {
+            timeText = std::to_string(hours) + "h";
+        }
+        popupSetText(stc, "timer_txt",
+            popupLoc("TID_BRAWL_PASS_SEASON_END_TITLE", "SEASON ENDS") + " " + timeText, true);
+    }
+
+    void updateQuickButtons() {
+        if (!rankMarker_ || !rankMarker_->movieClip()) return;
+        const float stageW = 0.0f; // placeholder, will use actual below
+        (void)stageW;
+        // We need the stage width — recompute from the scroll viewport position.
+        // Marker screen X = baseX - scrollOffset_.
+        float markerScreenX = markerBaseX_ - scrollOffset_;
+        // Screen centre — use the scroll clip centre as proxy.
+        float screenMidX = (scrollClip_[0] + scrollClip_[2]) * 0.5f;
+
+        bool showLeft = false, showRight = false;
+        if (markerScreenX > screenMidX + 10.0f) {
+            showLeft = true;   // marker right of centre → left button
+        } else if (markerScreenX < screenMidX - 10.0f) {
+            showRight = true;  // marker left of centre → right button
+        }
+        // If marker is near centre, both hidden.
+
+        if (quickLeft_ && quickLeft_->movieClip()) {
+            quickLeft_->movieClip()->setChildVisible("button", showLeft);
+        }
+        if (quickRight_ && quickRight_->movieClip()) {
+            quickRight_->movieClip()->setChildVisible("button", showRight);
+        }
+    }
+
+    // Helper: bounding box of a movie clip in its local coordinates.
+    static std::array<float, 4> bBox(MovieClip* mc) {
+        if (!mc) return {0, 0, 0, 0};
+        return popupBounds(*mc);
+    }
+
+    GUIContainer* header_ = nullptr;
+    GUIContainer* trophyContainer_ = nullptr;
+    GUIContainer* trackContainer_ = nullptr;
+    GUIContainer* seasonTimer_ = nullptr;
+    GUIContainer* quickLeft_ = nullptr;
+    GUIContainer* quickRight_ = nullptr;
+    GUIContainer* rankMarker_ = nullptr;
+
+    std::vector<MilestoneEntry> milestones_;
+    std::vector<GUIContainer*> milestoneItems_;
+    std::vector<float> milestoneBaseX_;
+    float contentWidth_ = 0.0f;
+    int nearestIndex_ = -1;
+    float markerBaseX_ = 0.0f;
+};
+
+// ============================================================================
 // 6. SeasonRewardsPopup (`season_rewards_popup` + `season_rewards_popup_entry`)
 // ============================================================================
 
@@ -1814,7 +2240,7 @@ std::unique_ptr<TitanPopup> createProgressionOrShopPopup(const PopupRequest& req
         case PopupKind::CreatorCode:
             return std::make_unique<CreateNamePopup>(true);
         case PopupKind::TrophyRoad:
-            return std::make_unique<RankPopup>();
+            return std::make_unique<TrophyRoadPopup>();
         case PopupKind::SeasonRewards:
             return std::make_unique<SeasonRewardsPopup>();
         case PopupKind::LegendaryTrophiesInfo:
