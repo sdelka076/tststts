@@ -471,6 +471,7 @@ void BattleScreen::resetMatchState() {
     playerSuperCharge_ = 0.0f;
     playerSuperReady_ = false;
     playerSuperUsed_ = false;
+    damageFlashAlpha_ = 0.0f;
     botsSpawned_ = 0;
     botsEliminated_ = 0;
     currentWave_ = 0;
@@ -606,6 +607,11 @@ bool BattleScreen::update(float deltaSeconds) {
             spawnBotWave(waveSize);
             waveTimer_ = 0.0f;
         }
+    }
+
+    // Damage flash decay.
+    if (damageFlashAlpha_ > 0.0f) {
+        damageFlashAlpha_ = std::max(0.0f, damageFlashAlpha_ - delta * 2.0f);
     }
     // Victory condition: all bots eliminated and no more spawn positions.
     if (!battleEnded_ && botsSpawned_ > 0 && bots_.empty() && botSpawnPositions_.empty()) {
@@ -924,6 +930,7 @@ bool BattleScreen::update(float deltaSeconds) {
         }
         if (botDmg > 0 && attackSystem_.checkHit(playerX_, playerY_, kHitRangeTiles)) {
             playerHitpoints_ -= botDmg;
+            damageFlashAlpha_ = 1.0f;
             if (playerHitpoints_ <= 0) {
                 playerHitpoints_ = 0;
                 battleEnded_ = true;
@@ -946,6 +953,7 @@ bool BattleScreen::update(float deltaSeconds) {
             if (std::hypot(bot.x - playerX_, bot.y - playerY_) < 0.6f) {
                 int contactDmg = (bot.type == Bot::Type::Heavy) ? 2 : 1;
                 playerHitpoints_ -= contactDmg;
+                damageFlashAlpha_ = 1.0f;
                 if (playerHitpoints_ <= 0) {
                     playerHitpoints_ = 0;
                     battleEnded_ = true;
@@ -1252,6 +1260,19 @@ bool BattleScreen::render(const Stage& stage, float deltaSeconds,
     const bool moving = std::any_of(pointers_.begin(), pointers_.end(), [](const auto& entry) {
         return entry.second.control == 2;
     });
+    // --- Damage flash: red overlay when player takes damage ---
+    if (damageFlashAlpha_ > 0.0f) {
+        const float cw = stage.logicalWidth();
+        const float ch = stage.logicalHeight();
+        const uint8_t a = static_cast<uint8_t>(damageFlashAlpha_ * 120.0f);
+        std::vector<Shape::Vertex> flashVerts = {
+            {0.0f, 0.0f, 0, 0, 0.8f, 0.0f, 0.0f, static_cast<float>(a) / 255.0f, 0, 0, 0},
+            {cw, 0.0f, 0, 0, 0.8f, 0.0f, 0.0f, static_cast<float>(a) / 255.0f, 0, 0, 0},
+            {cw, ch, 0, 0, 0.8f, 0.0f, 0.0f, static_cast<float>(a) / 255.0f, 0, 0, 0},
+            {0.0f, ch, 0, 0, 0.8f, 0.0f, 0.0f, static_cast<float>(a) / 255.0f, 0, 0, 0},
+        };
+        submit(7, 0, flashVerts);
+    }
     // --- Player super charge indicator (bottom center) ---
     if (playerSuperCharge_ > 0.0f) {
         const float indicatorW = 120.0f;

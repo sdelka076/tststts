@@ -180,6 +180,7 @@ private:
     bool playerSuperUsed_ = false;   // супер уже использован в этом заряде
     int botsSpawned_ = 0;
     int botsEliminated_ = 0;
+    float damageFlashAlpha_ = 0.0f; // красная вспышка при уроне игрока, затухает
     // Волновой спавн: все позиции маркеров '2'..'6', выпускаются порциями.
     std::vector<std::pair<float, float>> botSpawnPositions_;
     int currentWave_ = 0;
