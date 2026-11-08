@@ -537,6 +537,7 @@ void BattleScreen::resetMatchState() {
     waveTimer_ = 0.0f;
     deathFadeAlpha_ = 0.0f;
     screenShake_ = 0.0f;
+    botSuperWarning_ = 0.0f;
     botSpawnPositions_.clear();
     botSpawnTypes_.clear();
     itemRespawnQueue_.clear();
@@ -697,6 +698,11 @@ bool BattleScreen::update(float deltaSeconds) {
     // Death fade: when player is eliminated, screen fades red then black.
     if (battleEnded_ && battleEndResult_ == "defeat" && deathFadeAlpha_ < 1.0f) {
         deathFadeAlpha_ = std::min(1.0f, deathFadeAlpha_ + delta * 0.5f);
+    }
+
+    // Bot super warning decay.
+    if (botSuperWarning_ > 0.0f) {
+        botSuperWarning_ = std::max(0.0f, botSuperWarning_ - delta);
     }
 
     // Damage flash decay.
@@ -1111,6 +1117,7 @@ bool BattleScreen::update(float deltaSeconds) {
                 bot.superCharge_ = 0.0f;
                 bot.shootTimer_ = 0.0f;
                 triggerVoice("useulti");
+                botSuperWarning_ = 0.8f; // show warning for 0.8 seconds
                 const float dist = std::hypot(bot.x - playerX_, bot.y - playerY_);
                 if (dist < kSuperRadiusTiles) {
                     playerHitpoints_ -= 2;
@@ -1807,6 +1814,19 @@ bool BattleScreen::render(const Stage& stage, float deltaSeconds,
             {0.0f, ch, 0, 0, r, g, b, a, 0, 0, 0},
         };
         submit(7, 0, deathVerts);
+    }
+    // Bot super warning overlay: red flash when a bot uses super attack nearby.
+    if (botSuperWarning_ > 0.0f) {
+        const float cw = stage.logicalWidth();
+        const float ch = stage.logicalHeight();
+        const float a = 0.3f + 0.4f * std::sin(botSuperWarning_ * 10.0f); // flashing
+        std::vector<Shape::Vertex> warnVerts = {
+            {0.0f, 0.0f, 0, 0, 0.9f, 0.1f, 0.1f, a, 0, 0, 0},
+            {cw, 0.0f, 0, 0, 0.9f, 0.1f, 0.1f, a, 0, 0, 0},
+            {cw, ch, 0, 0, 0.9f, 0.1f, 0.1f, a, 0, 0, 0},
+            {0.0f, ch, 0, 0, 0.9f, 0.1f, 0.1f, a, 0, 0, 0},
+        };
+        submit(7, 0, warnVerts);
     }
 
     return hud_.render(deltaSeconds, joystickX_, joystickY_, moving,
