@@ -181,6 +181,8 @@ private:
     int botsSpawned_ = 0;
     int botsEliminated_ = 0;
     int score_ = 0; // очки за устранение ботов
+    int comboCount_ = 0; // текущий комбо-множитель
+    float comboTimer_ = 0.0f; // таймер комбо (секунды)
     float damageFlashAlpha_ = 0.0f; // красная вспышка при уроне игрока, затухает
     // Волновой спавн: все позиции маркеров '2'..'6', выпускаются порциями.
     std::vector<std::pair<float, float>> botSpawnPositions_;

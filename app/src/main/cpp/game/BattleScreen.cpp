@@ -476,6 +476,8 @@ void BattleScreen::resetMatchState() {
     botsSpawned_ = 0;
     botsEliminated_ = 0;
     score_ = 0;
+    comboCount_ = 0;
+    comboTimer_ = 0.0f;
     currentWave_ = 0;
     waveTimer_ = 0.0f;
     botSpawnPositions_.clear();
@@ -609,6 +611,18 @@ bool BattleScreen::update(float deltaSeconds) {
             int waveSize = currentWave_; // wave 1 = 1 bot, wave 2 = 2 bots, etc.
             spawnBotWave(waveSize);
             waveTimer_ = 0.0f;
+        }
+    }
+
+    // Combo timer decay.
+    if (comboTimer_ > 0.0f) {
+        comboTimer_ -= delta;
+        if (comboTimer_ <= 0.0f) {
+            comboTimer_ = 0.0f;
+            if (comboCount_ > 1) {
+                __android_log_print(ANDROID_LOG_INFO, kTag, "Titan combo ended x%d", comboCount_);
+            }
+            comboCount_ = 0;
         }
     }
 
@@ -843,13 +857,21 @@ bool BattleScreen::update(float deltaSeconds) {
             if (attackSystem_.checkHit(it->x, it->y, kHitRangeTiles)) {
                 if (--it->hitpoints <= 0) {
                     ++botsEliminated_;
-                    // Очки за устранение бота по типу.
-                    int points = 0;
-                    switch (it->type) {
-                        case Bot::Type::Light: points = 100; break;
-                        case Bot::Type::Medium: points = 300; break;
-                        case Bot::Type::Heavy: points = 500; break;
+                    // Комбо: увеличиваем счетчик при быстрых устранениях.
+                    comboTimer_ = 2.0f; // комбо живет 2 секунды
+                    ++comboCount_;
+                    if (comboCount_ > 1) {
+                        __android_log_print(ANDROID_LOG_INFO, kTag,
+                            "Titan COMBO x%d!", comboCount_);
                     }
+                    // Очки за устранение бота по типу с комбо-множителем.
+                    int basePoints = 0;
+                    switch (it->type) {
+                        case Bot::Type::Light: basePoints = 100; break;
+                        case Bot::Type::Medium: basePoints = 300; break;
+                        case Bot::Type::Heavy: basePoints = 500; break;
+                    }
+                    int points = basePoints * std::min(comboCount_, 5);
                     score_ += points;
                     // Взрыв при уничтожении бота.
                     BotExplosion ex;
@@ -859,8 +881,8 @@ bool BattleScreen::update(float deltaSeconds) {
                     ex.maxRadius = (it->type == Bot::Type::Heavy) ? 1.2f : 0.8f;
                     botExplosions_.push_back(ex);
                     __android_log_print(ANDROID_LOG_INFO, kTag,
-                        "Titan bot eliminated at (%.2f,%.2f) total=%d/%d score=+%d",
-                        it->x, it->y, botsEliminated_, botsSpawned_, points);
+                        "Titan bot eliminated at (%.2f,%.2f) total=%d/%d score=+%d combo=x%d",
+                        it->x, it->y, botsEliminated_, botsSpawned_, points, comboCount_);
                     it = bots_.erase(it);
                 } else {
                     __android_log_print(ANDROID_LOG_INFO, kTag,
@@ -894,12 +916,16 @@ bool BattleScreen::update(float deltaSeconds) {
         for (auto& bot : bots_) {
             if (std::hypot(bot.x - playerX_, bot.y - playerY_) < kPlayerSuperRadiusTiles) {
                 bot.hitpoints = 0;
-                int points = 0;
+                // Комбо за супер-взрыв.
+                comboTimer_ = 2.0f;
+                ++comboCount_;
+                int basePoints = 0;
                 switch (bot.type) {
-                    case Bot::Type::Light: points = 100; break;
-                    case Bot::Type::Medium: points = 300; break;
-                    case Bot::Type::Heavy: points = 500; break;
+                    case Bot::Type::Light: basePoints = 100; break;
+                    case Bot::Type::Medium: basePoints = 300; break;
+                    case Bot::Type::Heavy: basePoints = 500; break;
                 }
+                int points = basePoints * std::min(comboCount_, 5);
                 score_ += points;
                 // Взрыв супер-атаки.
                 BotExplosion ex;
