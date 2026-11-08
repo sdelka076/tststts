@@ -409,32 +409,38 @@ void BattleScreen::spawnBotWave(int count) {
         bot.y = by;
         bot.animation = "idle";
         bot.type = botType;
+        // Применяем волновое масштабирование к базовым характеристикам.
+        int baseHp = 0;
+        float baseSpeed = 0.0f;
+        float baseSuperCharge = 0.0f;
         switch (botType) {
             case Bot::Type::Light:
-                bot.hitpoints = 1;
-                bot.maxHitpoints = 1;
-                bot.moveSpeed_ = 3.5f; // fast
-                bot.superCharge_ = 0.3f; // charges super faster
+                baseHp = 1;
+                baseSpeed = 3.5f;
+                baseSuperCharge = 0.3f;
                 break;
             case Bot::Type::Medium:
-                bot.hitpoints = 3;
-                bot.maxHitpoints = 3;
-                bot.moveSpeed_ = 2.5f;
-                bot.superCharge_ = 0.0f;
+                baseHp = 3;
+                baseSpeed = 2.5f;
+                baseSuperCharge = 0.0f;
                 break;
             case Bot::Type::Heavy:
-                bot.hitpoints = 5;
-                bot.maxHitpoints = 5;
-                bot.moveSpeed_ = 1.5f; // slow
-                bot.superCharge_ = 0.0f;
+                baseHp = 5;
+                baseSpeed = 1.5f;
+                baseSuperCharge = 0.0f;
                 break;
             case Bot::Type::Boss:
-                bot.hitpoints = 20;
-                bot.maxHitpoints = 20;
-                bot.moveSpeed_ = 2.0f; // slower but tanky
-                bot.superCharge_ = 0.0f;
+                baseHp = 20;
+                baseSpeed = 2.0f;
+                baseSuperCharge = 0.0f;
                 break;
         }
+        bot.hitpoints = baseHp * waveHpMultiplier_;
+        bot.maxHitpoints = bot.hitpoints;
+        bot.moveSpeed_ = baseSpeed * (1.0f + 0.1f * (currentWave_ - 1)); // +10% скорости за волну
+        bot.superCharge_ = baseSuperCharge;
+        // Заряд супер быстрее с каждой волной.
+        bot.superCharge_ = std::min(1.0f, bot.superCharge_ + 0.05f * (currentWave_ - 1));
         bots_.push_back(bot);
         ++botsSpawned_;
         ++spawned;
@@ -521,6 +527,9 @@ void BattleScreen::resetMatchState() {
     botsKilledByPlayer_ = 0;
     paused_ = false;
     currentWave_ = 0;
+    waveHpMultiplier_ = 1;
+    waveDamageMultiplier_ = 1.0f;
+    waveSuperChargeRateMultiplier_ = 1.0f;
     waveTimer_ = 0.0f;
     botSpawnPositions_.clear();
     botSpawnTypes_.clear();
@@ -654,9 +663,16 @@ bool BattleScreen::update(float deltaSeconds) {
         waveTimer_ += delta;
         if (waveTimer_ >= 5.0f) { // 5 seconds between waves
             ++currentWave_;
+            // Волновое масштабирование: боты становятся сильнее с каждой волной.
+            waveHpMultiplier_ = 1 + currentWave_ / 3;          // +1 HP каждые 3 волны
+            waveDamageMultiplier_ = 1.0f + 0.2f * currentWave_; // +20% урона за волну
+            waveSuperChargeRateMultiplier_ = 1.0f + 0.1f * currentWave_; // +10% скорости заряда супер за волну
             int waveSize = currentWave_; // wave 1 = 1 bot, wave 2 = 2 bots, etc.
             spawnBotWave(waveSize);
             waveTimer_ = 0.0f;
+            __android_log_print(ANDROID_LOG_INFO, kTag,
+                "Titan wave %d scaling: hp=%dx dmg=%.1fx super=%.1fx",
+                currentWave_, waveHpMultiplier_, waveDamageMultiplier_, waveSuperChargeRateMultiplier_);
         }
     }
 
@@ -958,7 +974,7 @@ bool BattleScreen::update(float deltaSeconds) {
                         case Bot::Type::Heavy: basePoints = 500; break;
                         case Bot::Type::Boss: basePoints = 2000; break;
                     }
-                    int points = basePoints * std::min(comboCount_, 5);
+                    int points = basePoints * std::min(comboCount_, 5) * waveHpMultiplier_;
                     score_ += points;
                     // Взрыв при уничтожении бота.
                     BotExplosion ex;
@@ -1021,7 +1037,7 @@ bool BattleScreen::update(float deltaSeconds) {
                     case Bot::Type::Heavy: basePoints = 500; break;
                     case Bot::Type::Boss: basePoints = 2000; break;
                 }
-                int points = basePoints * std::min(comboCount_, 5);
+                int points = basePoints * std::min(comboCount_, 5) * waveHpMultiplier_;
                 score_ += points;
                 // Взрыв супер-атаки.
                 BotExplosion ex;
@@ -1070,7 +1086,7 @@ bool BattleScreen::update(float deltaSeconds) {
         constexpr float kSuperRadiusTiles = 2.5f;     // super blast radius
         for (auto& bot : bots_) {
             bot.shootTimer_ += delta;
-            bot.superCharge_ = std::min(1.0f, bot.superCharge_ + kSuperChargeRate * delta);
+            bot.superCharge_ = std::min(1.0f, bot.superCharge_ + kSuperChargeRate * waveSuperChargeRateMultiplier_ * delta);
             // Fire interval by type: Light=0.8s, Medium=1.2s, Heavy=1.6s
             float botFireInterval = 1.2f;
             switch (bot.type) {
@@ -1135,10 +1151,12 @@ bool BattleScreen::update(float deltaSeconds) {
     if (!battleEnded_) {
         int botDmg = 0;
         for (const auto& bot : bots_) {
-            if (bot.type == Bot::Type::Boss) botDmg = 3;
-            else if (bot.type == Bot::Type::Heavy) botDmg = 2;
-            else if (bot.type == Bot::Type::Medium) botDmg = std::max(botDmg, 1);
-            else botDmg = std::max(botDmg, 1);
+            int baseDmg = 1;
+            if (bot.type == Bot::Type::Boss) baseDmg = 3;
+            else if (bot.type == Bot::Type::Heavy) baseDmg = 2;
+            else if (bot.type == Bot::Type::Medium) baseDmg = 1;
+            else baseDmg = 1;
+            botDmg = std::max(botDmg, static_cast<int>(std::ceil(baseDmg * waveDamageMultiplier_)));
         }
         // Boss deals 3 damage, Heavy 2, others 1.
         if (botDmg > 0 && attackSystem_.checkHit(playerX_, playerY_, kHitRangeTiles)) {
@@ -1166,7 +1184,8 @@ bool BattleScreen::update(float deltaSeconds) {
     if (!battleEnded_) {
         for (const auto& bot : bots_) {
             if (std::hypot(bot.x - playerX_, bot.y - playerY_) < 0.6f) {
-                int contactDmg = (bot.type == Bot::Type::Boss) ? 3 : (bot.type == Bot::Type::Heavy) ? 2 : 1;
+                int baseContactDmg = (bot.type == Bot::Type::Boss) ? 3 : (bot.type == Bot::Type::Heavy) ? 2 : 1;
+                int contactDmg = static_cast<int>(std::ceil(baseContactDmg * waveDamageMultiplier_));
                 playerHitpoints_ -= contactDmg;
                 damageFlashAlpha_ = 1.0f;
                 triggerVoice("takedamage");
@@ -1229,7 +1248,7 @@ bool BattleScreen::update(float deltaSeconds) {
                                 case Bot::Type::Heavy: basePoints = 500; break;
                                 case Bot::Type::Boss: basePoints = 2000; break;
                             }
-                            int points = basePoints * std::min(comboCount_, 5);
+                            int points = basePoints * std::min(comboCount_, 5) * waveHpMultiplier_;
                             score_ += points;
                             BotExplosion ex;
                             ex.x = bot.x;

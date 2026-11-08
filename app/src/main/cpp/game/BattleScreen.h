@@ -189,6 +189,10 @@ private:
     float damageFlashAlpha_ = 0.0f; // красная вспышка при уроне игрока, затухает
     int playerDamageDealt_ = 0; // урон, нанесенный игроком ботам
     int botsKilledByPlayer_ = 0; // ботов, убитых игроком (не зонами)
+    // Волновое масштабирование: боты становятся сильнее с каждой волной.
+    int waveHpMultiplier_ = 1; // множитель HP ботов
+    float waveDamageMultiplier_ = 1.0f; // множитель урона ботов
+    float waveSuperChargeRateMultiplier_ = 1.0f; // множитель скорости заряда супер
     // MVP: player is MVP if they killed more bots than zones eliminated.
     bool isPlayerMVP() const {
         int botsKilledByZones = botsEliminated_ - botsKilledByPlayer_;
