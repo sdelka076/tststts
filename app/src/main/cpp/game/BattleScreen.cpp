@@ -417,6 +417,7 @@ void BattleScreen::resetMatchState() {
     playerHitpoints_ = maxHitpoints_;
     botsSpawned_ = 0;
     botsEliminated_ = 0;
+    for (auto& bot : bots_) bot.shootTimer_ = 0.0f;
     items_.clear();
     bots_.clear();
     pointers_.clear();
@@ -721,8 +722,21 @@ bool BattleScreen::update(float deltaSeconds) {
         }
     }
 
-    // --- Bot projectiles damage the player (bots don't fire yet, but the
-    // --- checkHit system is ready for when they do) ---
+    // --- Bots shoot at the player ---
+    if (!bots_.empty() && !battleEnded_) {
+        constexpr float kBotFireInterval = 1.2f; // seconds between bot shots
+        for (auto& bot : bots_) {
+            bot.shootTimer_ += delta;
+            if (bot.shootTimer_ >= kBotFireInterval) {
+                bot.shootTimer_ = 0.0f;
+                attackSystem_.fireBot(bot.x, bot.y, playerX_, playerY_);
+                __android_log_print(ANDROID_LOG_INFO, kTag,
+                    "Titan bot fired at player from (%.2f,%.2f)", bot.x, bot.y);
+            }
+        }
+    }
+
+    // --- Bot projectiles damage the player ---
     if (!battleEnded_ && attackSystem_.checkHit(playerX_, playerY_, kHitRangeTiles)) {
         if (--playerHitpoints_ <= 0) {
             playerHitpoints_ = 0;

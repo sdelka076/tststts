@@ -192,6 +192,7 @@ private:
         float x = 0.0f;
         float y = 0.0f;
         float facingRadians = 0.0f;
+        float shootTimer_ = 0.0f;
     };
     std::vector<Bot> bots_;
 };

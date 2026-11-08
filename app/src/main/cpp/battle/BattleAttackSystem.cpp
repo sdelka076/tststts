@@ -876,4 +876,87 @@ bool BattleAttackSystem::checkHit(float x, float y, float radius) {
     return false;
 }
 
+void BattleAttackSystem::fireBot(float botX, float botY, float targetX, float targetY) {
+    if (!attack_) return;
+
+    // Direction from bot to target (player).
+    const float dx = targetX - botX;
+    const float dy = targetY - botY;
+    const float dist = std::hypot(dx, dy);
+    if (dist <= 0.0001f) return;
+    const float dirX = dx / dist;
+    const float dirY = dy / dist;
+
+    const float range = maximumRangeTiles_;
+    const int targetXLogic = static_cast<int>(dirX * range * kLogicUnitsPerTile);
+    const int targetYLogic = static_cast<int>(dirY * range * kLogicUnitsPerTile);
+
+    const int spreadRadius = attack_->constantFlyTime
+        ? 3 * std::abs(attack_->spread)
+        : static_cast<int>(range * kLogicUnitsPerTile * std::abs(attack_->spread) / 300);
+    const int pelletCount = std::max(1, attack_->pellets);
+
+    std::string clipError;
+    for (int pellet = 0; pellet < pelletCount; ++pellet) {
+        int endX = targetXLogic;
+        int endY = targetYLogic;
+        if (pelletCount > 1 && spreadRadius >= 3) {
+            const auto randomInt = [this](int rangeValue) {
+                if (rangeValue < 1) return 0;
+                std::uint32_t seed = randomSeed_ ? randomSeed_ : 0xffffffffu;
+                seed ^= seed << 13;
+                seed ^= static_cast<std::uint32_t>(static_cast<std::int32_t>(seed) >> 17);
+                seed ^= seed << 5;
+                randomSeed_ = seed;
+                const std::int32_t signedValue = static_cast<std::int32_t>(seed);
+                const std::int64_t magnitude = signedValue < 0
+                    ? -static_cast<std::int64_t>(signedValue) : signedValue;
+                return static_cast<int>(magnitude % rangeValue);
+            };
+            endX += 2 * randomInt(spreadRadius) - (spreadRadius - 1);
+            endY += 2 * randomInt(spreadRadius) - (spreadRadius - 1);
+        }
+
+        Projectile projectile;
+        projectile.clip = createClip(attack_->projectileFile,
+            attack_->projectileBlueExport, clipError);
+        if (!projectile.clip) {
+            __android_log_print(ANDROID_LOG_ERROR, kTag,
+                "Titan bot projectile MovieClip creation failed: %s", clipError.c_str());
+            continue;
+        }
+
+        const int ownerX = static_cast<int>(botX * kLogicUnitsPerTile);
+        const int ownerY = static_cast<int>(botY * kLogicUnitsPerTile);
+        const int targetLength = static_cast<int>(std::hypot(endX, endY));
+        if (targetLength <= 0) continue;
+        const int startRadius = std::max(0, character_->projectileStartRadius);
+        const int startOffsetX = endX * startRadius / targetLength;
+        const int startOffsetY = endY * startRadius / targetLength;
+        projectile.startX = ownerX + startOffsetX;
+        projectile.startY = ownerY + startOffsetY;
+        projectile.endX = ownerX + endX;
+        projectile.endY = ownerY + endY;
+        const int directionDeltaX = projectile.endX - projectile.startX;
+        const int directionDeltaY = projectile.endY - projectile.startY;
+        const float directionLength = std::hypot(
+            static_cast<float>(directionDeltaX), static_cast<float>(directionDeltaY));
+        if (directionLength <= 0.0001f) continue;
+        projectile.directionX = directionDeltaX / directionLength;
+        projectile.directionY = directionDeltaY / directionLength;
+        projectile.x = projectile.startX / static_cast<float>(kLogicUnitsPerTile);
+        projectile.y = projectile.startY / static_cast<float>(kLogicUnitsPerTile);
+        projectile.previousX = projectile.x;
+        projectile.previousY = projectile.y;
+        projectile.maximumDistance = std::hypot(projectile.endX - projectile.startX,
+            projectile.endY - projectile.startY) / kLogicUnitsPerTile;
+        const int distanceLogic = static_cast<int>(std::hypot(
+            projectile.endX - projectile.startX, projectile.endY - projectile.startY));
+        projectile.travelTicks = std::max(1, (attack_->constantFlyTime ? 18000
+            : 20 * distanceLogic) / std::max(1, attack_->projectileSpeed));
+        projectile.isPlayerProjectile = false; // bot projectile
+        projectiles_.push_back(std::move(projectile));
+    }
+}
+
 }

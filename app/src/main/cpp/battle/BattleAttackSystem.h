@@ -70,6 +70,10 @@ public:
     // killcelebration, inleadcelebration, unlock.
     void triggerVoice(const char* slot, float cooldownSeconds = 0.5f);
 
+    // Bot fires a projectile from (botX, botY) toward (targetX, targetY).
+    // Bots have infinite ammo and no cooldown restrictions beyond fireRate.
+    void fireBot(float botX, float botY, float targetX, float targetY);
+
 private:
     struct Projectile {
         std::unique_ptr<MovieClip> clip;
