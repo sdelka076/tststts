@@ -202,6 +202,7 @@ private:
         float x = 0.0f;
         float y = 0.0f;
         std::string exportName = "item_gem";
+        std::string itemType = "gem"; // gem, health, super
         float respawnTimer = 0.0f;
     };
     std::vector<ItemRespawnEntry> itemRespawnQueue_;

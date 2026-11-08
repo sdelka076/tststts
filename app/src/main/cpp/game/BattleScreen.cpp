@@ -303,12 +303,18 @@ bool BattleScreen::enter(const battle::OriginalBattleAssets& assets,
                 {playerX_ + 2.0f, playerY_ - 2.0f},
                 {playerX_ - 2.0f, playerY_ - 2.0f},
             }};
-            for (const auto& [ix, iy] : itemSpawns) {
+            const std::array<std::string, 3> itemTypes{{"gem", "health", "super"}};
+            for (std::size_t i = 0; i < itemSpawns.size(); ++i) {
+                const auto& [ix, iy] = itemSpawns[i];
+                const std::string& itemType = itemTypes[i % itemTypes.size()];
+                std::string exportName = "item_gem";
+                if (itemType == "health") exportName = "item_health";
+                else if (itemType == "super") exportName = "item_super";
                 battle::SCWFileDecoder itemScene;
                 std::string itemError;
                 if (!itemScene.load("sc/items.sc", itemError)) continue;
                 auto item = std::make_unique<battle::Item>();
-                item->setExport("item_gem");
+                item->setExport(exportName);
                 item->setPosition(ix, iy);
                 item->setLifetime(60.0f);
                 item->setCanBePickedUp(true);
@@ -819,15 +825,39 @@ bool BattleScreen::update(float deltaSeconds) {
                 it = items_.erase(it);
             } else if ((*it)->canBePickedUp() &&
                        std::hypot((*it)->x() - playerX_, (*it)->y() - playerY_) < pickRange) {
-                // Item picked up: schedule respawn after 10 seconds.
+                // Item picked up: apply effect by type, schedule respawn after 10 seconds.
+                std::string itemType = "gem";
+                const auto& exportName = (*it)->exportName();
+                if (exportName == "item_health") itemType = "health";
+                else if (exportName == "item_super") itemType = "super";
+
+                if (itemType == "health" && playerHitpoints_ < maxHitpoints_) {
+                    ++playerHitpoints_;
+                    __android_log_print(ANDROID_LOG_INFO, kTag,
+                        "Titan health item picked up hp=%d", playerHitpoints_);
+                } else if (itemType == "super") {
+                    playerSuperCharge_ = std::min(1.0f, playerSuperCharge_ + 0.5f);
+                    if (playerSuperCharge_ >= 1.0f) {
+                        playerSuperReady_ = true;
+                        playerSuperUsed_ = false;
+                    }
+                    __android_log_print(ANDROID_LOG_INFO, kTag,
+                        "Titan super item picked up charge=%.2f", playerSuperCharge_);
+                } else {
+                    score_ += 100;
+                    __android_log_print(ANDROID_LOG_INFO, kTag,
+                        "Titan gem item picked up score=+100");
+                }
+
                 ItemRespawnEntry entry;
                 entry.x = (*it)->x();
                 entry.y = (*it)->y();
-                entry.exportName = (*it)->exportName();
+                entry.exportName = exportName;
+                entry.itemType = itemType;
                 entry.respawnTimer = 10.0f;
                 itemRespawnQueue_.push_back(std::move(entry));
                 __android_log_print(ANDROID_LOG_INFO, kTag,
-                    "Titan item picked up at (%.2f,%.2f) respawn in 10s", entry.x, entry.y);
+                    "Titan item picked up at (%.2f,%.2f) type=%s respawn in 10s", entry.x, entry.y, itemType.c_str());
                 it = items_.erase(it);
             } else {
                 ++it;
@@ -852,7 +882,7 @@ bool BattleScreen::update(float deltaSeconds) {
                     if (item->load(std::move(itemScene), itemError)) {
                         items_.push_back(std::move(item));
                         __android_log_print(ANDROID_LOG_INFO, kTag,
-                            "Titan item respawned at (%.2f,%.2f)", rit->x, rit->y);
+                            "Titan item respawned at (%.2f,%.2f) type=%s", rit->x, rit->y, rit->itemType.c_str());
                     }
                 }
                 rit = itemRespawnQueue_.erase(rit);
