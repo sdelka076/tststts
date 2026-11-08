@@ -974,14 +974,12 @@ bool BattleScreen::render(const Stage& stage, float deltaSeconds,
                           const HomeScreen::Submit& submit, NativeFont* font,
                           const TextField::Draw& textDraw, float pointSize) {
     if (!loaded_ || !submit) return false;
-    // While the intro plays, only the intro clip is rendered.
-    if (introActive_) {
-        canvasWidth_ = static_cast<float>(stage.logicalWidth());
-        canvasHeight_ = static_cast<float>(stage.logicalHeight());
-        return intro_.render(submit, font, textDraw, pointSize);
-    }
     canvasWidth_ = static_cast<float>(stage.logicalWidth());
     canvasHeight_ = static_cast<float>(stage.logicalHeight());
+    // While the intro plays, only the intro clip is rendered.
+    if (introActive_) {
+        return intro_.render(submit, font, textDraw, pointSize);
+    }
     screenWidth_ = stage.right();
     screenHeight_ = stage.bottom();
     stageScale_ = std::max(stage.scale(), 0.0001f);
@@ -997,13 +995,15 @@ bool BattleScreen::render(const Stage& stage, float deltaSeconds,
                 sy*battle::kLogicUnitsPerTile,lx,ly,map_,*assets_,attack.passesEnvironment,attack.piercesEnvironment,0);
             ex=lx/battle::kLogicUnitsPerTile;ey=ly/battle::kLogicUnitsPerTile;return hit;
         });
-    if (!indicators_.render(stage, playerX_, playerY_, mapWidth, mapHeight, true,
-            deltaSeconds, submit, font, textDraw, pointSize, camera_) ||
-        !indicators_.render(stage, playerX_, playerY_, mapWidth, mapHeight, false,
-            deltaSeconds, submit, font, textDraw, pointSize, camera_) ||
-        !modeUi_.render(stage, deltaSeconds, submit, font, textDraw, pointSize)) return false;
-    if (!attackSystem_.render(stage, camera_, deltaSeconds, submit, font,
-                              textDraw, pointSize)) return false;
+    // Render each subsystem independently: a failure in one must not blank the
+    // whole screen (which used to happen right after the intro finished).
+    indicators_.render(stage, playerX_, playerY_, mapWidth, mapHeight, true,
+        deltaSeconds, submit, font, textDraw, pointSize, camera_);
+    indicators_.render(stage, playerX_, playerY_, mapWidth, mapHeight, false,
+        deltaSeconds, submit, font, textDraw, pointSize, camera_);
+    modeUi_.render(stage, deltaSeconds, submit, font, textDraw, pointSize);
+    attackSystem_.render(stage, camera_, deltaSeconds, submit, font,
+                         textDraw, pointSize);
     const bool moving = std::any_of(pointers_.begin(), pointers_.end(), [](const auto& entry) {
         return entry.second.control == 2;
     });
