@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstdio>
 #include <limits>
 #include <utility>
 
@@ -1613,12 +1614,19 @@ bool BattleScreen::render(const Stage& stage, float deltaSeconds,
             }
         }
     }
-    // --- Wave / score HUD (top left) ---
+    // --- Wave / score / timer HUD (top left) ---
     if (!battleEnded_) {
         const float hudW = 160.0f;
         const float hudH = 30.0f;
         const float hudX = 20.0f;
         const float hudY = 20.0f;
+        // Match timer remaining
+        float timeRemaining = matchDurationSeconds_ - matchTimer_;
+        if (timeRemaining < 0.0f) timeRemaining = 0.0f;
+        int minutes = static_cast<int>(timeRemaining) / 60;
+        int seconds = static_cast<int>(timeRemaining) % 60;
+        char timeBuf[16];
+        snprintf(timeBuf, sizeof(timeBuf), "%d:%02d", minutes, seconds);
         // Wave indicator background
         std::vector<Shape::Vertex> waveBg = {
             {hudX, hudY, 0, 0, 0.2f, 0.2f, 0.3f, 0.8f, 0, 0, 0},
