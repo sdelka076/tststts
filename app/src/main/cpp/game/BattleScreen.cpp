@@ -363,6 +363,27 @@ bool BattleScreen::enter(const battle::OriginalBattleAssets& assets,
     // Spawn first wave immediately (1 bot).
     spawnBotWave(1);
 
+    // --- Area effect zones: damage/heal zones on the map ---
+    areaEffectZones_.clear();
+    const int numZones = 3;
+    for (int i = 0; i < numZones; ++i) {
+        AreaEffectZone zone;
+        zone.x = static_cast<float>(rand() % static_cast<int>(map_.width));
+        zone.y = static_cast<float>(rand() % static_cast<int>(map_.height()));
+        zone.radiusTiles = 2.0f;
+        // Zone type: 0=damage, 1=heal, 2=damage
+        if (i % 3 == 1) {
+            zone.healPerSecond = 1.0f; // heal zone
+            __android_log_print(ANDROID_LOG_INFO, kTag,
+                "Titan heal zone at (%.1f,%.1f) radius=%.1f", zone.x, zone.y, zone.radiusTiles);
+        } else {
+            zone.damagePerSecond = 1.0f; // damage zone
+            __android_log_print(ANDROID_LOG_INFO, kTag,
+                "Titan damage zone at (%.1f,%.1f) radius=%.1f", zone.x, zone.y, zone.radiusTiles);
+        }
+        areaEffectZones_.push_back(zone);
+    }
+
     __android_log_print(ANDROID_LOG_INFO, kTag,
         "BattleScreen entered map=%s size=%zux%zu theme=%s hero=%s speed=%d hitpoints=%d spawn=(%.1f,%.1f)",
         map_.name.c_str(), map_.width, map_.height(), locationTheme_.name.c_str(),
@@ -418,6 +439,7 @@ void BattleScreen::exit() {
     loaded_ = false;
     items_.clear();
     itemRespawnQueue_.clear();
+    areaEffectZones_.clear();
     bots_.clear();
     intro_.reset();
     shadows_.reset();
@@ -489,6 +511,7 @@ void BattleScreen::resetMatchState() {
     botSpawnPositions_.clear();
     botSpawnTypes_.clear();
     itemRespawnQueue_.clear();
+    areaEffectZones_.clear();
     for (auto& bot : bots_) {
         bot.shootTimer_ = 0.0f;
         bot.superCharge_ = 0.0f;
@@ -1133,6 +1156,73 @@ bool BattleScreen::update(float deltaSeconds) {
         }
     }
 
+    // --- Area effect zones: damage/heal over time ---
+    if (!battleEnded_ && !areaEffectZones_.empty()) {
+        for (auto& zone : areaEffectZones_) {
+            // Player in zone?
+            float dist = std::hypot(zone.x - playerX_, zone.y - playerY_);
+            if (dist < zone.radiusTiles) {
+                float amount = (zone.damagePerSecond > 0.0f ? zone.damagePerSecond : -zone.healPerSecond) * delta;
+                if (zone.damagePerSecond > 0.0f) {
+                    playerHitpoints_ -= static_cast<int>(std::ceil(amount));
+                    damageFlashAlpha_ = 1.0f;
+                    if (playerHitpoints_ <= 0) {
+                        playerHitpoints_ = 0;
+                        battleEnded_ = true;
+                        battleEndResult_ = "defeat";
+                        battleEndTrophies_ = 0;
+                        __android_log_print(ANDROID_LOG_INFO, kTag,
+                            "Titan player eliminated by damage zone map=%s result=%s",
+                            map_.name.c_str(), battleEndResult_.c_str());
+                    }
+                } else if (zone.healPerSecond > 0.0f && playerHitpoints_ < maxHitpoints_) {
+                    playerHitpoints_ += static_cast<int>(std::ceil(amount));
+                    if (playerHitpoints_ > maxHitpoints_) playerHitpoints_ = maxHitpoints_;
+                    __android_log_print(ANDROID_LOG_INFO, kTag,
+                        "Titan player healed by zone hp=%d", playerHitpoints_);
+                }
+            }
+            // Bots in zone?
+            for (auto& bot : bots_) {
+                float bdist = std::hypot(zone.x - bot.x, zone.y - bot.y);
+                if (bdist < zone.radiusTiles) {
+                    float amount = (zone.damagePerSecond > 0.0f ? zone.damagePerSecond : -zone.healPerSecond) * delta;
+                    if (zone.damagePerSecond > 0.0f) {
+                        bot.hitpoints -= static_cast<int>(std::ceil(amount));
+                        if (bot.hitpoints <= 0) {
+                            bot.hitpoints = 0;
+                            ++botsEliminated_;
+                            int basePoints = 0;
+                            switch (bot.type) {
+                                case Bot::Type::Light: basePoints = 100; break;
+                                case Bot::Type::Medium: basePoints = 300; break;
+                                case Bot::Type::Heavy: basePoints = 500; break;
+                            }
+                            int points = basePoints * std::min(comboCount_, 5);
+                            score_ += points;
+                            BotExplosion ex;
+                            ex.x = bot.x;
+                            ex.y = bot.y;
+                            ex.timer = 0.4f;
+                            ex.maxRadius = 0.8f;
+                            botExplosions_.push_back(ex);
+                            __android_log_print(ANDROID_LOG_INFO, kTag,
+                                "Titan bot eliminated by damage zone score=+%d", points);
+                        }
+                    } else if (zone.healPerSecond > 0.0f && bot.hitpoints < bot.maxHitpoints) {
+                        bot.hitpoints += static_cast<int>(std::ceil(amount));
+                        if (bot.hitpoints > bot.maxHitpoints) bot.hitpoints = bot.maxHitpoints;
+                    }
+                }
+            }
+            // Zone lifetime decay.
+            if (zone.timer > 0.0f) {
+                zone.timer -= delta;
+                zone.active = zone.timer > 0.0f;
+            }
+        }
+    }
+
     return true;
 }
 
@@ -1487,6 +1577,36 @@ bool BattleScreen::render(const Stage& stage, float deltaSeconds,
                 {pos[0] - r, pos[1] + r, 0, 0, 1.0f, 0.0f, 0.0f, a, 0, 0, 0},
             };
             submit(7, 0, flashVerts);
+        }
+    }
+    // --- Area effect zones rendering ---
+    if (!areaEffectZones_.empty()) {
+        const auto& m = camera_.viewProjection;
+        const auto project = [&](float wx, float wy) {
+            const float denominator = m[3] * wx + m[7] * wy + m[15];
+            return std::array<float, 2>{
+                ((m[0] * wx + m[4] * wy + m[12]) / denominator + 1.0f) * stage.logicalWidth() * 0.5f,
+                (1.0f - (m[1] * wx + m[5] * wy + m[13]) / denominator) * stage.logicalHeight() * 0.5f};
+        };
+        const float tilePixels = std::max(stage.scale(), 0.0001f);
+        for (const auto& zone : areaEffectZones_) {
+            const float r = zone.radiusTiles * tilePixels * 0.5f;
+            const auto pos = project(zone.x * titan::battle::kLogicUnitsPerTile, -zone.y * titan::battle::kLogicUnitsPerTile);
+            // Color: damage=red, heal=green
+            float zoneR = 0.8f, zoneG = 0.1f, zoneB = 0.1f;
+            if (zone.healPerSecond > 0.0f) { zoneR = 0.1f; zoneG = 0.8f; zoneB = 0.1f; }
+            const float a = 0.3f;
+            std::vector<Shape::Vertex> zoneVerts;
+            const int segments = 16;
+            for (int i = 0; i <= segments; ++i) {
+                const float angle = 2.0f * 3.1415926f * i / segments;
+                const float x = pos[0] + std::cos(angle) * r;
+                const float y = pos[1] + std::sin(angle) * r;
+                zoneVerts.push_back({x, y, 0, 0, zoneR, zoneG, zoneB, a, 0, 0, 0});
+            }
+            if (zoneVerts.size() > 2) {
+                submit(7, 0, zoneVerts);
+            }
         }
     }
     // --- Player super charge indicator (bottom center) ---

@@ -240,6 +240,17 @@ private:
         float timer = 0.0f;
     };
     std::vector<BotHitEffect> botHitEffects_;
+    // Area effect zones on the map (damage/heal zones like Showdown gas/poison).
+    struct AreaEffectZone {
+        float x = 0.0f;
+        float y = 0.0f;
+        float radiusTiles = 2.0f;
+        float damagePerSecond = 0.0f;
+        float healPerSecond = 0.0f;
+        float timer = 0.0f; // remaining lifetime, 0 = permanent
+        bool active = true;
+    };
+    std::vector<AreaEffectZone> areaEffectZones_;
 };
 
 }
