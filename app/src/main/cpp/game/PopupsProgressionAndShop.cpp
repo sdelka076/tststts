@@ -905,6 +905,11 @@ private:
                             stageW * 0.5f, headerBottom, 1, error);
         if (!frame_ || !frame_->movieClip()) return false;
         MovieClip* root = frame_->movieClip();
+        // Hide the internal `popup` element and any reward preview UI so the
+        // road screen itself is shown immediately (no popup is open on init).
+        popupHide(root, {"popup", "reward_preview", "reward_item_ph",
+                         "divider_placeholder", "season_reward_divider_placeholder",
+                         "popup/close_button", "popup/back_button"});
 
         // --- Trophy container: full-width orange bar -------------------------
         // Frame: in progress if any unclaimed rewards exist, ready when all
@@ -939,12 +944,10 @@ private:
         }
         popupHide(root, {"scroll_area"});
 
-        // --- Milestones: reward icons ON the track ---------------------------
-        milestones_ = PopupDataCatalog::instance().trophyRoadMilestones();
+        // Track center Y after the frame has been stretched to full width.
+        const float itemY = headerBottom + (stageH - headerBottom) * 0.5f;
         const float stepX = 150.0f;
         const float startX = 40.0f;
-        // Icons sit ON the track: Y = track center Y minus icon height.
-        const float itemY = (areaBox[1] + areaBox[3]) * 0.5f;
 
         // Nearest unclaimed milestone for highlight.
         nearestIndex_ = nearestUnclaimedIndex(acc.trophies, acc.claimedTrophyRoad);
@@ -1113,7 +1116,7 @@ private:
         } else {
             timeText = std::to_string(hours) + "h";
         }
-        popupSetText(stc, "timer_txt",
+        popupSetText(stc, "season_end_button/timer_txt",
             popupLoc("TID_BRAWL_PASS_SEASON_END_TITLE", "SEASON ENDS") + " " + timeText, true);
     }
 
