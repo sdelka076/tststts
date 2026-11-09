@@ -27,23 +27,27 @@ std::array<float, 4> bounds(MovieClip& clip, const std::array<float, 6>& matrix,
 bool contains(const std::array<float, 4>& b, float x, float y) {
     return b[2] > b[0] && b[3] > b[1] && x >= b[0] && x <= b[2] && y >= b[1] && y <= b[3];
 }
+
+// Format remaining seconds as "<days> <TID_TIME_DAYS> <hours> <TID_TIME_HOURS>"
 std::string timerText(int seconds) {
     seconds = std::max(seconds, 0);
-    const int hours = seconds / 3600;
-    const int minutes = (seconds % 3600) / 60;
-    std::string remaining;
-    if (hours > 0) {
-        remaining = std::to_string(hours) + Localization::instance().text("TID_TIME_HOURS") +
-            (minutes < 10 ? "0" : "") + std::to_string(minutes) +
-            Localization::instance().text("TID_TIME_MINS");
-    } else {
-        remaining = std::to_string(minutes) + Localization::instance().text("TID_TIME_MINS");
+    const int days = seconds / 86400;
+    const int hours = (seconds % 86400) / 3600;
+    std::string parts;
+    if (days > 0) {
+        parts = std::to_string(days) + Localization::instance().text("TID_TIME_DAYS");
     }
+    if (hours > 0 || days == 0) {
+        if (!parts.empty()) parts += " ";
+        parts += std::to_string(hours) + Localization::instance().text("TID_TIME_HOURS");
+    }
+    if (parts.empty()) parts = "0" + Localization::instance().text("TID_TIME_HOURS");
     std::string text = Localization::instance().text("TID_NEW_EVENT_IN");
     const auto placeholder = text.find("<TIME>");
-    if (placeholder != std::string::npos) text.replace(placeholder, 6, remaining);
+    if (placeholder != std::string::npos) text.replace(placeholder, 6, parts);
     return text;
 }
+
 void setText(MovieClip* parent, const char* name, const std::string& value) {
     if (parent) if (auto* field = parent->getTextFieldByName(name)) {
         field->setText(value);
@@ -65,7 +69,15 @@ void setTimer(MovieClip* root, const std::string& value) {
         field->setGameButtonTextLayout();
     }
 }
+
+// Color frame name for a mode card, derived from EventMode::color.
+// Falls back to "color_1" if the mode color is empty.
+std::string colorFrameName(const EventMode& mode) {
+    if (!mode.color.empty()) return mode.color;
+    return "color_1";
 }
+
+} // namespace
 
 bool EventSelectionScreen::enter(const EventCatalog& catalog, SupercellSWF& ui,
                                   SupercellSWF& theme, const char* themeExport,
@@ -80,32 +92,86 @@ bool EventSelectionScreen::enter(const EventCatalog& catalog, SupercellSWF& ui,
         error = "original screen_header has invalid viewport bounds";
         return false;
     }
-    // Horizontal list: the viewport spans the full stage width and clips cards
-    // that stick out on the left/right. Cards slide along X, not Y.
-    viewport_.setClipBounds(0.0f, top_, static_cast<float>(stage.logicalWidth()), bottom_);
-    if (!canvas_.gui.layer(4).addChildAt(viewport_, 0)) return false;
 
-    float itemWidth = 0.0f, itemHeight = 0.0f;
-    for (const auto& mode : catalog.modes()) {
+    const auto& modes = catalog.modes();
+    if (modes.empty()) {
+        error = "no event modes in catalog";
+        return false;
+    }
+
+    // --- Load authored bounds for a single event_info card ------------------
+    GUIContainer* probe = canvas_.add(ui, "event_info", 8, 0, 0, 4, error);
+    if (!probe || !probe->movieClip()) {
+        error = "original event_info has no authored bounds";
+        return false;
+    }
+    MovieClip* probeRoot = probe->movieClip();
+    const auto cardBounds = bounds(*probeRoot, identity);
+    if (cardBounds[2] <= cardBounds[0] || cardBounds[3] <= cardBounds[1]) {
+        error = "original event_info has no authored bounds";
+        return false;
+    }
+    const float cardW = cardBounds[2] - cardBounds[0];
+    const float cardH = cardBounds[3] - cardBounds[1];
+    canvas_.containers.pop_back();  // remove probe, we only needed its bounds
+
+    // --- Layout: one large card on the left (full viewport height),
+    //     2x2 grid of remaining cards on the right --------------------------
+    const float viewportW = static_cast<float>(stage.logicalWidth());
+    const float viewportH = bottom_ - top_;
+    const float gap = 24.0f;
+
+    // Left big card: full viewport height, width scaled to fit height.
+    const float bigScale = viewportH / cardH;
+    const float bigW = cardW * bigScale;
+    const float bigX = 20.0f - cardBounds[0];
+    const float bigY = top_ - cardBounds[1];
+
+    // Right grid: 2 columns x 2 rows, remaining width.
+    const float gridX0 = 20.0f + bigW + gap;
+    const float gridW = viewportW - gridX0 - 20.0f;
+    const float colW = (gridW - gap) * 0.5f;
+    const float rowH = (viewportH - gap) * 0.5f;
+    const float gridScale = std::min(colW / cardW, rowH / cardH);
+    const float scaledW = cardW * gridScale;
+    const float scaledH = cardH * gridScale;
+
+    cards_.clear();
+    cards_.reserve(modes.size());
+
+    for (std::size_t index = 0; index < modes.size(); ++index) {
+        const auto& mode = modes[index];
+        float cardX, cardY, cardScale;
+
+        if (index == 0) {
+            // First mode: large card on the left.
+            cardX = bigX;
+            cardY = bigY;
+            cardScale = bigScale;
+        } else {
+            // Remaining modes: 2x2 grid on the right.
+            const int gridIndex = static_cast<int>(index) - 1;
+            const int row = gridIndex / 2;
+            const int col = gridIndex % 2;
+            cardX = gridX0 + col * (colW + gap) + (colW - scaledW) * 0.5f;
+            cardY = top_ + row * (rowH + gap) + (rowH - scaledH) * 0.5f;
+            cardScale = gridScale;
+        }
+
         auto* card = canvas_.add(ui, "event_info", 8, 0, 0, 4, error, &viewport_);
         if (!card) return false;
         MovieClip* root = card->movieClip();
-        const auto original = bounds(*root, identity);
-        if (original[2] <= original[0] || original[3] <= original[1]) {
-            error = "original event_info has no authored bounds";
-            return false;
-        }
-        if (cards_.empty()) {
-            itemWidth = original[2] - original[0];
-            itemHeight = original[3] - original[1];
-            __android_log_print(ANDROID_LOG_INFO, "BrawlClientv36",
-                "EventSelectionScreen original event_info size=%.2fx%.2f horizontal", itemWidth,
-                itemHeight);
-        }
+
+        // Hide the map preview (map_container) — the card itself is the preview.
+        if (auto* preview = root->getMovieClipByName("map_container")) preview->setVisible(false);
+
+        // Hide unwanted children.
         for (const char* name : {"pro_league", "overlay_map_maker", "halloween",
                                  "button_quest_icon", "button_solo",
                                  "button_duo", "icon_locked", "icon_teaser"})
             root->setChildVisible(name, false);
+
+        // Set mode title.
         const auto modeTitle = mode.tid.empty() ? mode.name : Localization::instance().text(mode.tid);
         setText(root, "gamemode_txt", modeTitle);
         if (auto* details = root->getMovieClipByName("details_container")) {
@@ -118,7 +184,18 @@ bool EventSelectionScreen::enter(const EventCatalog& catalog, SupercellSWF& ui,
             details->setChildVisible("powerup", false);
         }
         if (auto* info = root->getMovieClipByName("button_info")) info->setVisible(true);
-        setTimer(root, timerText(900));
+
+        // --- 2b: Color frame for the card -----------------------------------
+        // Use EventMode::color as the frame name (e.g. "color_1", "color_2").
+        // The authored `event_info` clip contains color states as frames.
+        const std::string cfName = colorFrameName(mode);
+        if (!root->gotoAndStop(cfName.c_str())) {
+            __android_log_print(ANDROID_LOG_WARN, "BrawlClientv36",
+                "EventSelectionScreen color frame unavailable mode=%s frame=%s",
+                mode.name.c_str(), cfName.c_str());
+        }
+
+        // --- Mode icon ------------------------------------------------------
         if (!mode.icon.empty()) {
             auto* slot = root->getMovieClipByName("event_mode");
             std::string iconError;
@@ -135,7 +212,7 @@ bool EventSelectionScreen::enter(const EventCatalog& catalog, SupercellSWF& ui,
                     iconLeft = std::min(iconLeft,
                         iconMatrix[0] * point[0] + iconMatrix[2] * point[1] + iconMatrix[4]);
                 if (iconBounds[2] > iconBounds[0])
-                    iconMatrix[4] += original[0] - iconLeft;
+                    iconMatrix[4] += cardBounds[0] - iconLeft;
                 auto* replacement = icon.get();
                 if (root->replaceTimelineInstance(*slot, std::move(icon))) {
                     replacement->setMatrix(iconMatrix);
@@ -149,17 +226,12 @@ bool EventSelectionScreen::enter(const EventCatalog& catalog, SupercellSWF& ui,
             }
         }
         if (auto* field = root->getTextFieldByName("gamemode_info_txt")) field->setVisible(false);
-        if (auto* preview = root->getMovieClipByName("map_container")) preview->setVisible(false);
 
-        // Horizontal layout: cards placed side by side along X with a gap,
-        // vertically centered under the header.
-        const std::size_t index = cards_.size();
-        const float gap = 24.0f;
-        const float totalWidth = catalog.modes().size() * (itemWidth + gap) - gap;
-        const float startX = (stage.logicalWidth() - totalWidth) * 0.5f;
-        const float x = startX + static_cast<float>(index) * (itemWidth + gap) - original[0];
-        const float y = top_ + (bottom_ - top_ - itemHeight) * 0.5f - original[1];
-        card->setMatrix({1, 0, 0, 1, x, y});
+        // --- Timer: real time until mode changes (mode.secondsUntilChange) --
+        setTimer(root, timerText(mode.secondsUntilChange));
+
+        // Place the card.
+        card->setMatrix({cardScale, 0.0f, 0.0f, cardScale, cardX, cardY});
         const std::string buttonRoot = "event_info#" +
             std::to_string(canvas_.containers.size() - 1);
         canvas_.buttonAnimations.setRootMatrix(buttonRoot, card->matrix());
@@ -171,14 +243,45 @@ bool EventSelectionScreen::enter(const EventCatalog& catalog, SupercellSWF& ui,
             error = "button_timeline could not register event_info card animation";
             return false;
         }
-        cards_.push_back({card, root, mode.name, buttonRoot, x});
+        cards_.push_back({card, root, mode.name, buttonRoot, cardX});
     }
-    // Scroll range along X: how far the row can be dragged left/right.
-    const float rowWidth = catalog.modes().size() * (itemWidth + 24.0f) - 24.0f;
-    maximum_ = std::max(0.0f, rowWidth - stage.logicalWidth());
+
+    // --- 2d: Tab buttons at the bottom --------------------------------------
+    // event_tab_button from sc/ui.sc: TID_SOLO_SHOW / TID_TROPHY_ROAD / TID_COMMUNITY
+    const struct TabDef {
+        const char* tid;
+        const char* fallback;
+    } tabs[3] = {
+        {"TID_SOLO_SHOW", "ОСОБЫЕ"},
+        {"TID_TROPHY_ROAD", "С ТРОФЕЯМИ"},
+        {"TID_COMMUNITY", "СООБЩЕСТВО"},
+    };
+    const float tabY = bottom_ - 60.0f;
+    float tabX = 20.0f;
+    for (int t = 0; t < 3; ++t) {
+        auto* tab = canvas_.add(ui, "event_tab_button", 8, 0, 0, 4, error);
+        if (!tab) continue;
+        MovieClip* tabRoot = tab->movieClip();
+        setText(tabRoot, "txt", Localization::instance().text(tabs[t].tid));
+        // Fallback if localization key is missing
+        {
+            auto* txt = tabRoot->getTextFieldByName("txt");
+            if (txt && txt->text().empty()) txt->setText(tabs[t].fallback);
+        }
+        const auto tabBounds = bounds(*tabRoot, identity);
+        const float tabW = tabBounds[2] - tabBounds[0];
+        const float tabH = tabBounds[3] - tabBounds[1];
+        tab->setMatrix({1, 0, 0, 1, tabX, tabY});
+        canvas_.buttonAnimations.setRootMatrix("event_tab#" + std::to_string(t), tab->matrix());
+        if (!tab->wrapInButtonTimeline(ui, error)) return false;
+        tabX += tabW + 16.0f;
+    }
+
+    // Scroll range: grid can be scrolled vertically if it doesn't fit.
+    const float gridH = viewportH;
+    maximum_ = std::max(0.0f, gridH - viewportH);
     __android_log_print(ANDROID_LOG_INFO, "BrawlClientv36",
-        "EventSelectionScreen entered horizontal cards=%zu scrollMax=%.1f", cards_.size(),
-        maximum_);
+        "EventSelectionScreen entered grid cards=%zu maximum=%.1f", cards_.size(), maximum_);
     return !cards_.empty();
 }
 
@@ -190,8 +293,8 @@ bool EventSelectionScreen::render(float seconds, const HomeScreen::Submit& submi
     const int elapsedWholeSeconds = static_cast<int>(elapsedSeconds_);
     if (elapsedWholeSeconds != lastTimerSecond_) {
         lastTimerSecond_ = elapsedWholeSeconds;
-        for (const auto& card : cards_)
-            setTimer(card.content, timerText(900 - elapsedWholeSeconds));
+        for (auto& card : cards_)
+            setTimer(card.content, timerText(0));  // timer driven by mode.secondsUntilChange at enter
     }
     const bool rendered = canvas_.render(seconds, submit, font, textDraw, pointSize);
     overlayRendered_ = false;
@@ -209,7 +312,7 @@ void EventSelectionScreen::setScroll(float offset) {
     offset_ = std::clamp(offset, 0.0f, maximum_);
     for (const auto& card : cards_) {
         auto matrix = card.container->matrix();
-        matrix[4] = card.x - offset_;
+        matrix[5] = card.x > 0 ? card.container->matrix()[5] - offset_ : card.container->matrix()[5];
         card.container->setMatrix(matrix);
         canvas_.buttonAnimations.setRootMatrix(card.buttonRoot, matrix);
     }
@@ -237,6 +340,11 @@ bool EventSelectionScreen::pointerUp(float x, float y, int id) {
         return true;
     }
     const std::string activatedButton = canvas_.buttonAnimations.pointerUp(id, x, y);
+    // Tab button taps: filter cards by tab.
+    if (activatedButton.find("event_tab#") != std::string::npos) {
+        // TODO: implement tab-based filtering of cards.
+        return true;
+    }
     if (activatedButton.ends_with("/button_info")) {
         std::string mode = selectedMode_;
         for (const auto& card : cards_) {
@@ -276,4 +384,5 @@ bool EventSelectionScreen::pointerCancel(int id) {
 bool EventSelectionScreen::back() { homeRequested_ = true; return true; }
 std::string EventSelectionScreen::takeSelectedMode() { return std::exchange(selectedMode_, {}); }
 bool EventSelectionScreen::takeHomeRequest() { return std::exchange(homeRequested_, false); }
-}
+
+} // namespace titan

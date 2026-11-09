@@ -29,6 +29,7 @@ struct EventMode {
     std::string roomIcon;
     std::string color;
     int friendlyMenuOrder = 0;
+    int secondsUntilChange = 0;  // seconds until the event mode rotates/changes
     std::vector<EventLocation> locations;
 };
 
