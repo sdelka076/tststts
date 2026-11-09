@@ -79,7 +79,10 @@ TextField* recursiveText(MovieClip* parent, const char* name) {
     return nullptr;
 }
 
+// Safe timer: event_end_timer / event_txt may not exist in ui.sc.
+// If missing, silently skip (no timer UI on cards).
 void setTimer(MovieClip* root, const std::string& value) {
+    if (!root) return;
     if (auto* timerClip = root->getMovieClipByName("event_end_timer")) {
         timerClip->setVisible(true);
         if (auto* field = recursiveText(timerClip, "event_txt")) {
@@ -88,6 +91,25 @@ void setTimer(MovieClip* root, const std::string& value) {
             field->setGameButtonTextLayout();
         }
     }
+}
+
+// Probe a card export: try primary, then fallback. Returns resolved export name.
+std::string probeCardExport(SupercellSWF& ui, HeroScreenCanvas& canvas,
+                            const char* primary, const char* fallback,
+                            std::string& error) {
+    // Try primary first
+    GUIContainer* probe = canvas.add(ui, primary, 8, 0, 0, 4, error);
+    if (probe && probe->movieClip()) {
+        canvas.containers.pop_back();
+        return std::string(primary);
+    }
+    // Try fallback
+    probe = canvas.add(ui, fallback, 8, 0, 0, 4, error);
+    if (probe && probe->movieClip()) {
+        canvas.containers.pop_back();
+        return std::string(fallback);
+    }
+    return {};
 }
 
 } // namespace
@@ -112,25 +134,36 @@ bool EventSelectionScreen::enter(const EventCatalog& catalog, SupercellSWF& ui,
         return false;
     }
 
-    // --- Probe authored sizes from ui.sc -------------------------------
-    GUIContainer* probeTall = canvas_.add(ui, "event_tall", 8, 0, 0, 4, error);
+    // --- Probe authored sizes from ui.sc ---
+    // Try event_tall first, fall back to event_info if absent.
+    const std::string tallExport = probeCardExport(ui, canvas_, "event_tall", "event_info", error);
+    if (tallExport.empty()) {
+        error = "neither event_tall nor event_info found in ui.sc";
+        return false;
+    }
+    GUIContainer* probeTall = canvas_.add(ui, tallExport.c_str(), 8, 0, 0, 4, error);
     if (!probeTall || !probeTall->movieClip()) {
-        error = "event_tall not found in ui.sc";
+        error = "failed to probe " + tallExport;
         return false;
     }
     const auto tallBounds = bounds(*probeTall->movieClip(), identity);
     canvas_.containers.pop_back();
 
-    GUIContainer* probeSlot = canvas_.add(ui, "event_slot", 8, 0, 0, 4, error);
+    // Try event_slot first, fall back to event_info if absent.
+    const std::string slotExport = probeCardExport(ui, canvas_, "event_slot", "event_info", error);
+    if (slotExport.empty()) {
+        error = "neither event_slot nor event_info found in ui.sc";
+        return false;
+    }
+    GUIContainer* probeSlot = canvas_.add(ui, slotExport.c_str(), 8, 0, 0, 4, error);
     if (!probeSlot || !probeSlot->movieClip()) {
-        error = "event_slot not found in ui.sc";
+        error = "failed to probe " + slotExport;
         return false;
     }
     const auto slotBounds = bounds(*probeSlot->movieClip(), identity);
     canvas_.containers.pop_back();
 
-    // --- Layout: event_tall large card left (full height),
-    //     event_slot 2x2 grid right ------------------------------------
+    // --- Layout: tall card left (full height), slot 2x2 grid right ----
     const float viewportW = static_cast<float>(stage.logicalWidth());
     const float viewportH = bottom_ - top_;
     const float gap = 24.0f;
@@ -140,13 +173,11 @@ bool EventSelectionScreen::enter(const EventCatalog& catalog, SupercellSWF& ui,
     const float slotW = slotBounds[2] - slotBounds[0];
     const float slotH = slotBounds[3] - slotBounds[1];
 
-    // Left: tall card stretched to full viewport height.
     const float tallScale = viewportH / tallH;
     const float tallScaledW = tallW * tallScale;
     const float tallX = 20.0f - tallBounds[0];
     const float tallY = top_ - tallBounds[1];
 
-    // Right: 2 columns x 2 rows grid of slots.
     const float gridX0 = 20.0f + tallScaledW + gap;
     const float gridW = viewportW - gridX0 - 20.0f;
     const float colW = (gridW - gap) * 0.5f;
@@ -163,7 +194,7 @@ bool EventSelectionScreen::enter(const EventCatalog& catalog, SupercellSWF& ui,
         const std::string modeLower = toLower(mode.name);
 
         float cardX, cardY, cardScale;
-        const char* cardExport = (index == 0) ? "event_tall" : "event_slot";
+        const char* cardExport = (index == 0) ? tallExport.c_str() : slotExport.c_str();
 
         if (index == 0) {
             cardX = tallX;
@@ -182,10 +213,9 @@ bool EventSelectionScreen::enter(const EventCatalog& catalog, SupercellSWF& ui,
         if (!card) return false;
         MovieClip* root = card->movieClip();
 
-        // 1. Map preview: map_container stays visible (large map image in card).
-        //    Do NOT hide it.
+        // 1. Map preview: map_container stays visible. Do NOT hide it.
 
-        // Hide unwanted children.
+        // Hide unwanted children (safe: no-op if child missing).
         for (const char* name : {"pro_league", "overlay_map_maker", "halloween",
                                  "button_quest_icon", "button_solo",
                                  "button_duo", "icon_locked", "icon_teaser"})
@@ -224,6 +254,7 @@ bool EventSelectionScreen::enter(const EventCatalog& catalog, SupercellSWF& ui,
         if (auto* field = root->getTextFieldByName("gamemode_info_txt")) field->setVisible(false);
 
         // 8. New event badge: new_event / new_event_ticketed with TID_EVENTS_NEW = "NEW!".
+        //    (Safe: no-op if clip missing in ui.sc.)
         if (auto* newBadge = root->getMovieClipByName("new_event")) {
             newBadge->setVisible(true);
             setText(newBadge, "txt", Localization::instance().text("TID_EVENTS_NEW"));
@@ -234,8 +265,8 @@ bool EventSelectionScreen::enter(const EventCatalog& catalog, SupercellSWF& ui,
         }
 
         // 9. Locked slot indicator: slot_off_indicator with TID_EVENT_LOCKED_CAN_CLAIM.
+        //    (Safe: no-op if clip missing in ui.sc.)
         if (auto* lockIndicator = root->getMovieClipByName("slot_off_indicator")) {
-            // Show locked if mode not yet unlocked via Trophy Road.
             bool isLocked = false;  // TODO: check Trophy Road unlock state.
             lockIndicator->setVisible(isLocked);
             if (isLocked) {
@@ -245,6 +276,7 @@ bool EventSelectionScreen::enter(const EventCatalog& catalog, SupercellSWF& ui,
         }
 
         // 6. Timer: event_end_timer / event_txt, real secondsUntilChange from catalog.
+        //    (Safe: no-op if clips missing in ui.sc.)
         setTimer(root, timerText(mode.secondsUntilChange));
 
         // Place card.
@@ -265,7 +297,7 @@ bool EventSelectionScreen::enter(const EventCatalog& catalog, SupercellSWF& ui,
     }
 
     // 5. Tabs at bottom: tab_0, tab_1, tab_2 with tab_txt inside.
-    //    TID names from texts.csv.
+    //    (Safe: skipped if tab clips missing in ui.sc.)
     const struct TabDef {
         const char* tid;
         const char* fallback;
@@ -277,8 +309,9 @@ bool EventSelectionScreen::enter(const EventCatalog& catalog, SupercellSWF& ui,
     const float tabY = bottom_ - 60.0f;
     float tabX = 20.0f;
     for (int t = 0; t < 3; ++t) {
-        auto* tab = canvas_.add(ui, ("tab_" + std::to_string(t)).c_str(), 8, 0, 0, 4, error);
-        if (!tab) continue;
+        std::string tabName = "tab_" + std::to_string(t);
+        auto* tab = canvas_.add(ui, tabName.c_str(), 8, 0, 0, 4, error);
+        if (!tab || !tab->movieClip()) continue;
         MovieClip* tabRoot = tab->movieClip();
         setText(tabRoot, "tab_txt", Localization::instance().text(tabs[t].tid));
         {
@@ -295,7 +328,8 @@ bool EventSelectionScreen::enter(const EventCatalog& catalog, SupercellSWF& ui,
 
     maximum_ = 0.0f;
     __android_log_print(ANDROID_LOG_INFO, "BrawlClientv36",
-        "EventSelectionScreen entered cards=%zu", cards_.size());
+        "EventSelectionScreen entered cards=%zu tallExport=%s slotExport=%s",
+        cards_.size(), tallExport.c_str(), slotExport.c_str());
     return !cards_.empty();
 }
 
@@ -356,9 +390,7 @@ bool EventSelectionScreen::pointerUp(float x, float y, int id) {
         return true;
     }
     const std::string activatedButton = canvas_.buttonAnimations.pointerUp(id, x, y);
-    // Tab button taps: filter cards by tab.
     if (activatedButton.find("tab#") != std::string::npos) {
-        // TODO: implement tab-based filtering of cards.
         return true;
     }
     if (activatedButton.ends_with("/button_info")) {
