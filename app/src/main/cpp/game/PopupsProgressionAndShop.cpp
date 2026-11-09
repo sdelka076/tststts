@@ -814,15 +814,13 @@ public:
                 return true;
             }
         }
-        // Quick buttons: scroll the track left/right by one screen width.
+        // Quick buttons: scroll to the player's marker (RankPopup::scrollToPointer).
         if (quickLeft_ && canvas.hit(quickLeft_, "button", x, y)) {
-            trophyScrollOffset_ = std::max(0.0f, trophyScrollOffset_ - 400.0f);
-            setScrollOffset(trophyScrollOffset_);
+            scrollToPointer(0.0f);
             return true;
         }
         if (quickRight_ && canvas.hit(quickRight_, "button", x, y)) {
-            trophyScrollOffset_ = std::min(trophyScrollMax_, trophyScrollOffset_ + 400.0f);
-            setScrollOffset(trophyScrollOffset_);
+            scrollToPointer(trophyScrollMax_);
             return true;
         }
         // Milestone items on the track.
@@ -863,6 +861,12 @@ public:
     }
 
 private:
+    // Scroll to a given offset (instant, duration = 0).
+    void scrollToPointer(float targetOffset) {
+        trophyScrollOffset_ = std::clamp(targetOffset, 0.0f, trophyScrollMax_);
+        setScrollOffset(trophyScrollOffset_);
+    }
+
     bool rebuild(PopupManager&, const PopupContext& ctx, std::string& error) {
         canvas = PopupCanvas{};
         scrollViewport_ = ClippedSprite{};
@@ -895,15 +899,18 @@ private:
         if (hb[3] > hb[1]) headerBottom = hb[3] - hb[1] + 4.0f;
 
         // --- Main Trophy Road frame (homescreen_rankup_progress_popup) ------
-        // This is the authored Titan frame: orange trophy bar, scroll area with
-        // reward steps, rank pointer marker, season end button.
+        // Authored Titan frame with orange trophy bar, scroll area, rank pointer,
+        // season end button. This is the same frame RankPopup uses.
         frame_ = canvas.add(ctx.ui, "homescreen_rankup_progress_popup", 1,
                             stageW * 0.5f, headerBottom, 1, error);
         if (!frame_ || !frame_->movieClip()) return false;
         MovieClip* root = frame_->movieClip();
 
-        // Trophy container frame: in progress if any unclaimed rewards, ready if all collected.
+        // --- Trophy container: full-width orange bar -------------------------
+        // Frame: in progress if any unclaimed rewards exist, ready when all
+        // collected. Stretched to full screen width via the frame matrix.
         MovieClip* tc = popupFindClip(root, "trophy_container");
+        if (!tc) tc = root->getMovieClipByName("trophy_container");
         if (tc) {
             bool anyUnclaimed = false;
             const auto& allMs = PopupDataCatalog::instance().trophyRoadMilestones();
@@ -916,24 +923,30 @@ private:
             }
             tc->gotoAndStop(anyUnclaimed ? "trophy_road_inprogress" : "trophy_road_ready");
         }
+        // Stretch the whole frame (which contains trophy_container) to full width.
+        const auto rootBox = popupBounds(*root);
+        if (rootBox[2] > rootBox[0]) {
+            float frameScale = stageW / (rootBox[2] - rootBox[0]);
+            canvas.setContainerMatrix(frame_, {frameScale, 0.0f, 0.0f, frameScale,
+                stageW * 0.5f - (rootBox[0] + rootBox[2]) * 0.5f * frameScale,
+                headerBottom - rootBox[1] * frameScale});
+        }
 
-        // Trophy pointer / rank marker inside the frame.
-        trophyPointer_ = popupFindClip(root, "trophy_pointer");
-
-        // --- Scroll area: find authored scroll_area inside the frame --------
+        // --- Scroll area: authored scroll_area inside the frame --------------
         auto areaBox = popupBounds(*root, frame_->matrix(), "/scroll_area");
         if (areaBox[2] <= areaBox[0] || areaBox[3] <= areaBox[1]) {
             areaBox = {20.0f, headerBottom + 80.0f, stageW - 20.0f, stageH - 120.0f};
         }
         popupHide(root, {"scroll_area"});
 
-        // --- Milestones ------------------------------------------------------
+        // --- Milestones: reward icons ON the track ---------------------------
         milestones_ = PopupDataCatalog::instance().trophyRoadMilestones();
         const float stepX = 150.0f;
         const float startX = 40.0f;
+        // Icons sit ON the track: Y = track center Y minus icon height.
         const float itemY = (areaBox[1] + areaBox[3]) * 0.5f;
 
-        // Determine nearest unclaimed milestone for highlight.
+        // Nearest unclaimed milestone for highlight.
         nearestIndex_ = nearestUnclaimedIndex(acc.trophies, acc.claimedTrophyRoad);
 
         float maxRight = startX;
@@ -951,15 +964,14 @@ private:
             if (!item || !item->movieClip()) continue;
             MovieClip* imc = item->movieClip();
 
-            // Checkmark — visible if claimed.
+            // Checkmark visible if claimed; highlight if nearest unclaimed.
             imc->setChildVisible("checkmark", claimed);
-            // Highlight — visible if nearest unclaimed.
             imc->setChildVisible("highlight", isNearest && !claimed);
-            // Reward icon / lock state.
+            // Locked / claimed tint.
             if (claimed) imc->setColorTransform({150, 150, 150, 220, 0, 0, 0});
             else if (!unlocked) imc->setColorTransform({205, 205, 220, 245, 0, 0, 0});
 
-            // Trophy count below the icon (milestone index / threshold).
+            // Trophy count below the icon: LogicMilestone::getIndex.
             popupSetText(imc, "txt", std::to_string(m.index), true);
             if (m.rewardCount > 1) {
                 popupSetText(imc, "amount_txt", std::to_string(m.rewardCount), true);
@@ -971,8 +983,10 @@ private:
             const float w = std::max(1.0f, b[2] - b[0]);
             const float h = std::max(1.0f, b[3] - b[1]);
             const float s = std::min({0.95f, 132.0f / w, 132.0f / h});
+            // X: evenly spaced along the track.
             const float bx = startX + static_cast<float>(i) * stepX +
                 (132.0f - w * s) * 0.5f - b[0] * s;
+            // Y: icon sits ON the track (center Y minus half icon height).
             const float by = itemY - (b[1] + b[3]) * 0.5f * s;
             item->setMatrix({s, 0.0f, 0.0f, s, bx, by});
             canvas.buttonAnimations.setRootMatrix(rootId, item->matrix());
@@ -988,7 +1002,9 @@ private:
         trophyScrollMax_ = std::max(0.0f, contentWidth_ - (areaBox[2] - areaBox[0]));
         setupScroll(ScrollAxis::Horizontal, areaBox, contentWidth_);
 
-        // --- Rank marker (trophy_pointer inside the frame) -------------------
+        // --- Rank marker (trophy_pointer / rank_icon) ON the track -----------
+        trophyPointer_ = popupFindClip(root, "trophy_pointer");
+        if (!trophyPointer_) trophyPointer_ = root->getMovieClipByName("trophy_pointer");
         if (trophyPointer_ && !milestones_.empty()) {
             int playerMilestoneIdx = highestCompletedMilestoneIndex(acc.trophies);
             if (playerMilestoneIdx < 0) playerMilestoneIdx = 0;
@@ -996,19 +1012,20 @@ private:
                 playerMilestoneIdx = static_cast<int>(milestones_.size()) - 1;
 
             const auto& pm = milestones_[static_cast<std::size_t>(playerMilestoneIdx)];
-            // Tier as Roman numeral.
+            // Tier as Roman numeral via LogicMilestone::getTier.
             MovieClip* tierClip = trophyPointer_->getMovieClipByName("tier");
             if (tierClip) {
                 popupSetText(tierClip, "txt", tierToRoman(pm.tier), true);
             }
+            // Current trophy count below the marker.
             popupSetText(trophyPointer_, "txt",
-                std::to_string(pm.progressStart + pm.progress), true);
-            // League tier frame.
+                std::to_string(acc.trophies), true);
+            // League tier frame via LogicMilestone::getLeague.
             trophyPointer_->gotoAndStopFrameIndex(
                 std::min(std::max(0, pm.league), 10));
 
             markerBaseX_ = milestoneBaseX_.empty() ? 0.0f : milestoneBaseX_[playerMilestoneIdx];
-            // Position the marker inside the scroll viewport.
+            // Marker sits ON the track: same Y as icons.
             trophyPointer_->setMatrix({1, 0, 0, 1,
                 markerBaseX_ - 30.0f,
                 itemY - 40.0f});
@@ -1017,7 +1034,9 @@ private:
                                       markerBaseX_, itemY});
         }
 
-        // Auto-scroll to player's position on open.
+        // --- Auto-scroll to player's position on open -------------------------
+        // LogicGoals::getHighestCompletedGoalIndex + ScrollArea::scrollTo,
+        // duration = 0 (instant).
         if (!milestones_.empty()) {
             int focusIdx = highestCompletedMilestoneIndex(acc.trophies);
             if (focusIdx < 0) focusIdx = 0;
@@ -1030,7 +1049,9 @@ private:
             setScrollOffset(trophyScrollOffset_);
         }
 
-        // --- Season timer (bottom right) ------------------------------------
+        // --- Season timer (bottom right) -------------------------------------
+        // season_timer: blue bg, coin icon, TID_BRAWL_PASS_SEASON_END_TITLE +
+        // days/hours from BrawlPassSeasonData.
         seasonTimer_ = canvas.add(ctx.ui, "season_end_container", 1,
                                   stageW * 0.5f, 0.0f, 4, error);
         if (seasonTimer_ && seasonTimer_->movieClip()) {
@@ -1046,8 +1067,8 @@ private:
                 stageH - (sb[3] - sb[1]) - 20.0f - sb[1]});
         }
 
-        // --- Quick buttons (screen edges) -----------------------------------
-        // These exist as exports in sc/ui.sc per the original RankPopup.
+        // --- Quick buttons at screen edges -----------------------------------
+        // trophy_quick_button_left / trophy_quick_button_right from sc/ui.sc.
         quickLeft_ = canvas.add(ctx.ui, "trophy_quick_button_left", 1,
                                 0.0f, itemY, 3, error);
         if (quickLeft_ && quickLeft_->movieClip()) {
@@ -1100,15 +1121,16 @@ private:
         if (!trophyPointer_) return;
         // Marker screen X = baseX - scrollOffset.
         float markerScreenX = markerBaseX_ - trophyScrollOffset_;
-        // Screen centre — use the scroll clip centre as proxy.
+        // Screen centre via DragHandler::getScreenMidX equivalent: scroll clip centre.
         float screenMidX = (trophyScrollClip_[0] + trophyScrollClip_[2]) * 0.5f;
 
         bool showLeft = false, showRight = false;
         if (markerScreenX > screenMidX + 10.0f) {
-            showLeft = true;   // marker right of centre → left button
+            showLeft = true;   // marker right of centre → show left button
         } else if (markerScreenX < screenMidX - 10.0f) {
-            showRight = true;  // marker left of centre → right button
+            showRight = true;  // marker left of centre → show right button
         }
+        // Else: both hidden.
 
         if (quickLeft_ && quickLeft_->movieClip()) {
             quickLeft_->movieClip()->setChildVisible("button", showLeft);
@@ -1120,6 +1142,7 @@ private:
 
     GUIContainer* header_ = nullptr;
     GUIContainer* frame_ = nullptr;
+    GUIContainer* tcContainer_ = nullptr;
     GUIContainer* seasonTimer_ = nullptr;
     GUIContainer* quickLeft_ = nullptr;
     GUIContainer* quickRight_ = nullptr;

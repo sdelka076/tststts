@@ -14,14 +14,17 @@ LogicGemOffer::LogicGemOffer(int type, int count, std::string dataRef, int extra
     : type(type), count(count), dataRef(std::move(dataRef)), extraData(extraData) {}
 
 bool LogicGemOffer::isValid() const {
-    if (type <= 0) return false;
+    // type == Invalid(0): currency офферы (гема / монеты / estrelas) — валидны,
+    // если count > 0 (они покупаются многократно, dropType() == 2).
+    if (type <= 0) return count > 0;
     switch (static_cast<OfferType>(type)) {
         case OfferType::Brawler:
-            return !dataRef.empty();
+            // Бравлер нужен dataRef; коробки (type=3 в псевдокоде) могут иметь пустой dataRef.
+            return !dataRef.empty() || count > 0;
         case OfferType::Skin:
             return !dataRef.empty();
         case OfferType::Item:
-            return !dataRef.empty();
+            return !dataRef.empty() || count > 0;
         case OfferType::HeroPowerPoints:
             return !dataRef.empty() && count > 0;
         case OfferType::Emote:
