@@ -134,6 +134,10 @@ bool EventSelectionScreen::enter(const EventCatalog& catalog, SupercellSWF& ui,
         return false;
     }
 
+    // --- Install clipped viewport so card children never paint outside ---
+    viewport_.setClipBounds(0.0f, top_, static_cast<float>(stage.logicalWidth()), bottom_);
+    canvas_.gui.layer(4).addChildAt(viewport_, 0);
+
     // --- Probe authored sizes from ui.sc ---
     // Try event_tall first, fall back to event_info if absent.
     const std::string tallExport = probeCardExport(ui, canvas_, "event_tall", "event_info", error);
@@ -173,18 +177,31 @@ bool EventSelectionScreen::enter(const EventCatalog& catalog, SupercellSWF& ui,
     const float slotW = slotBounds[2] - slotBounds[0];
     const float slotH = slotBounds[3] - slotBounds[1];
 
-    const float tallScale = viewportH / tallH;
+    // Tall card: cap width at 40% of viewport so it never crowds the grid.
+    const float maxTallW = viewportW * 0.40f;
+    const float tallScale = tallH > 0.0f && tallW > 0.0f
+        ? std::min(viewportH / tallH, maxTallW / tallW)
+        : 1.0f;
     const float tallScaledW = tallW * tallScale;
-    const float tallX = 20.0f - tallBounds[0];
-    const float tallY = top_ - tallBounds[1];
+    const float tallScaledH = tallH * tallScale;
+    // Compensate for authored offset so the card's left edge lands at x=20
+    // and its top edge lands at y=top_ after scaling.
+    const float tallX = 20.0f - tallScale * tallBounds[0];
+    const float tallY = top_ - tallScale * tallBounds[1];
 
+    // Slot grid: 2 columns x 2 rows to the right of the tall card.
     const float gridX0 = 20.0f + tallScaledW + gap;
     const float gridW = viewportW - gridX0 - 20.0f;
     const float colW = (gridW - gap) * 0.5f;
     const float rowH = (viewportH - gap) * 0.5f;
-    const float slotScale = std::min(colW / slotW, rowH / slotH);
-    const float scaledSlotW = slotW * slotScale;
-    const float scaledSlotH = slotH * slotScale;
+    float slotScale = 1.0f;
+    float scaledSlotW = slotW;
+    float scaledSlotH = slotH;
+    if (slotW > 0.0f && slotH > 0.0f && colW > 0.0f && rowH > 0.0f) {
+        slotScale = std::min({colW / slotW, rowH / slotH, 1.0f});
+        scaledSlotW = slotW * slotScale;
+        scaledSlotH = slotH * slotScale;
+    }
 
     cards_.clear();
     cards_.reserve(modes.size());
@@ -204,8 +221,10 @@ bool EventSelectionScreen::enter(const EventCatalog& catalog, SupercellSWF& ui,
             const int gridIndex = static_cast<int>(index) - 1;
             const int row = gridIndex / 2;
             const int col = gridIndex % 2;
-            cardX = gridX0 + col * (colW + gap) + (colW - scaledSlotW) * 0.5f;
-            cardY = top_ + row * (rowH + gap) + (rowH - scaledSlotH) * 0.5f;
+            cardX = gridX0 + col * (colW + gap) + (colW - scaledSlotW) * 0.5f
+                    - slotScale * slotBounds[0];
+            cardY = top_ + row * (rowH + gap) + (rowH - scaledSlotH) * 0.5f
+                    - slotScale * slotBounds[1];
             cardScale = slotScale;
         }
 
