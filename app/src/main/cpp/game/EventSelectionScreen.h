@@ -41,6 +41,7 @@ private:
         std::string mode;
         std::string buttonRoot;
         float x;
+        int secondsUntilChange = 0;
     };
     HeroScreenCanvas canvas_;
     ClippedSprite viewport_;
