@@ -1,0 +1,10 @@
+{
+  "version": 3,
+  "configurations": [
+    {
+      "name": "android-gradle-plugin-predetermined-name",
+      "inheritEnvironments": ["ndk"],
+      "buildCommandArgs": "-j1"
+    }
+  ]
+}
