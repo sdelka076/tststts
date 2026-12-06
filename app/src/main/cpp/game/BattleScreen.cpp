@@ -175,6 +175,15 @@ bool BattleScreen::enter(const battle::OriginalBattleAssets& assets,
         matchTimer_ = 0.0f;
     });
     matchTimer_ = 0.0f;
+    // Battle end popup: shows victory/defeat results when the match finishes.
+    if (!endPopup_.create(ui, stage, error)) {
+        error = "Battle end popup could not be created: " + error;
+        exit();
+        return false;
+    }
+    endPopup_.setOnFinished([this]() {
+        endPopupActive_ = false;
+    });
     animationScenes_.clear();
     for (const std::string& animationName : animationNames) {
         const auto animationPath = character.animationFiles.find(animationName);
@@ -458,6 +467,8 @@ void BattleScreen::exit() {
     areaEffectZones_.clear();
     bots_.clear();
     intro_.reset();
+    endPopup_.reset();
+    endPopupActive_ = false;
     shadows_.reset();
     requestHome_ = false;
     buttonClick_ = false;
@@ -507,6 +518,8 @@ void BattleScreen::exit() {
 void BattleScreen::resetMatchState() {
     if (!loaded_) return;
     intro_.reset();
+    endPopup_.reset();
+    endPopupActive_ = false;
     introActive_ = false;
     matchTimer_ = 0.0f;
     battleEnded_ = false;
@@ -1384,6 +1397,14 @@ bool BattleScreen::update(float deltaSeconds) {
         }
     }
 
+    // Battle has ended: show the end popup with results (battle end screen).
+    if (battleEnded_ && !endPopupActive_) {
+        endPopupActive_ = true;
+        endPopup_.setResult(battleEndResult_, battleEndTrophies_, score_,
+                            botsEliminated_, matchTimer_);
+        endPopup_.activate();
+    }
+
     return true;
 }
 
@@ -1599,6 +1620,14 @@ bool BattleScreen::render(const Stage& stage, float deltaSeconds,
     // While the intro plays, only the intro clip is rendered.
     if (introActive_) {
         return intro_.render(submit, font, textDraw, pointSize);
+    }
+    // While the battle end popup is shown, only the popup is rendered.
+    if (endPopupActive_) {
+        if (!endPopup_.update(deltaSeconds)) {
+            endPopupActive_ = false;
+            requestHome();
+        }
+        return endPopup_.render(submit, font, textDraw, pointSize);
     }
     screenWidth_ = stage.right();
     screenHeight_ = stage.bottom();

@@ -8,6 +8,7 @@
 #include "battle/OriginalTileMapRenderer.h"
 #include "battle/CombatHUD.h"
 #include "battle/BattleIntro.h"
+#include "battle/BattleEndPopup.h"
 #include "battle/BattleModeUI.h"
 #include "battle/Item.h"
 #include "battle/CharacterIndicators.h"
@@ -133,6 +134,8 @@ private:
     battle::CharacterIndicators indicators_;
     battle::BattleIntro intro_;
     bool introActive_ = false;
+    battle::BattleEndPopup endPopup_;
+    bool endPopupActive_ = false;
     float matchTimer_ = 0.0f;
     float matchDurationSeconds_ = 180.0f;
     bool battleEnded_ = false;
