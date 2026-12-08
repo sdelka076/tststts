@@ -1,15 +1,12 @@
 use std::collections::HashMap;
 
-pub struct Localization {
-    language: String,
-    tables: HashMap<String, HashMap<String, String>>,
+pub struct LogicLocalization {
+    tables: HashMap<String, Vec<Vec<String>>>,
 }
 
-impl Localization {
+impl LogicLocalization {
     pub fn new(fs: &mut crate::filesystem::AssetFileSystem) -> anyhow::Result<Self> {
-        let language = "en".to_string();
         let mut tables = HashMap::new();
-
         if let Ok(bytes) = fs.read("csv_logic/locales.csv") {
             let text = String::from_utf8_lossy(&bytes);
             for line in text.lines().skip(2) {
@@ -18,33 +15,20 @@ impl Localization {
                     let fname = cols[4].trim();
                     if let Ok(tb) = fs.read(fname) {
                         let ttext = String::from_utf8_lossy(&tb);
-                        let mut table = HashMap::new();
-                        let mut lines = ttext.lines();
-                        let header = lines.next().unwrap_or("");
-                        let hcols: Vec<&str> = header.split(',').collect();
-                        let tid_idx = hcols.iter().position(|c| *c == "TID").unwrap_or(0);
-                        let lang_idx = hcols.iter().position(|c| c.trim().eq_ignore_ascii_case(&language)).unwrap_or(1);
-                        for ln in lines.skip(1) {
-                            let cc: Vec<&str> = ln.split(',').collect();
-                            if cc.len() > tid_idx && cc.len() > lang_idx {
-                                table.insert(cc[tid_idx].trim().to_string(), cc[lang_idx].trim().to_string());
-                            }
+                        let mut table: Vec<Vec<String>> = Vec::new();
+                        for ln in ttext.lines().skip(1) {
+                            let row: Vec<String> = ln.split(',').map(|s| s.to_string()).collect();
+                            table.push(row);
                         }
                         tables.insert(fname.to_string(), table);
                     }
                 }
             }
         }
-
-        Ok(Self { language, tables })
+        Ok(Self { tables })
     }
 
-    pub fn text(&self, key: &str) -> &str {
-        for table in self.tables.values() {
-            if let Some(v) = table.get(key) {
-                return v;
-            }
-        }
-        key
+    pub fn get_csv_table(&self, index: usize) -> Option<&Vec<Vec<String>>> {
+        self.tables.values().nth(index)
     }
 }

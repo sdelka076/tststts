@@ -1,0 +1,81 @@
+//
+// Group: LogicArrayListInstanceMaterial
+// Total functions: 1
+//
+
+//----- (00000000009A82EC) ----------------------------------------------------
+void __fastcall LogicArrayList<InstanceMaterial>::ensureCapacity(__int64 a1, int a2)
+{
+  __int64 v3; // x21
+  __int64 v5; // x0
+  _QWORD *v6; // x0
+  _QWORD *v7; // x22
+  _QWORD *v8; // x23
+  _QWORD *v9; // x24
+  _QWORD *v10; // x21
+  int v11; // w24
+  int *v12; // x21
+  int *v13; // x22
+  __int64 v14; // x8
+  __int64 v15; // x24
+
+  if ( *(a1 + 8) < a2 )
+  {
+    v3 = a2;
+    if ( a2 >> 59 )
+      v5 = -1;
+    else
+      v5 = (32LL * a2) | 8;
+    v6 = ___Znam(v5);
+    v7 = v6;
+    *v6 = v3;
+    v8 = v6 + 1;
+    if ( a2 )
+    {
+      v9 = &v8[4 * v3];
+      v10 = v6 + 1;
+      do
+      {
+        String::String(v10);
+        String::String(v10 + 2);
+        v10 += 4;
+      }
+      while ( v10 != v9 );
+    }
+    v11 = *(a1 + 12);
+    v12 = *a1;
+    if ( v11 >= 1 )
+    {
+      v13 = (v7 + 3);
+      do
+      {
+        --v11;
+        String::operator=(v13 - 4, v12);
+        String::operator=(v13, v12 + 4);
+        v13 += 8;
+        v12 += 8;
+      }
+      while ( v11 > 0 );
+      v12 = *a1;
+    }
+    if ( v12 )
+    {
+      v14 = *(v12 - 1);
+      if ( v14 )
+      {
+        v15 = 8 * v14;
+        do
+        {
+          String::~String(&v12[v15 - 4]);
+          String::~String(&v12[v15 - 8]);
+          v15 -= 8;
+        }
+        while ( v15 * 4 );
+      }
+      ___ZdaPv(v12 - 2);
+    }
+    *a1 = v8;
+    *(a1 + 8) = a2;
+  }
+}
+// 17FEB0: using guessed type __int64 __fastcall ___Znam(_QWORD);

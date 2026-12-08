@@ -1,0 +1,76 @@
+//
+// Group: DatabindDefaultObjectTypeTraitswendelsteinDecelerationComponent
+// Total functions: 3
+//
+
+//----- (000000000099E7CC) ----------------------------------------------------
+long double __fastcall Databind::DefaultObjectTypeTraits<wendelstein::DecelerationComponent>::assign(
+        __int64 a1,
+        __int64 a2,
+        __int64 a3)
+{
+  __int128 v3; // q1
+  __int128 v4; // q2
+  long double result; // q0
+  __int128 v6; // q1
+  __int128 v7; // q2
+
+  *(a2 + 8) = *(a3 + 8);
+  v3 = *(a3 + 28);
+  v4 = *(a3 + 12);
+  *(a2 + 44) = *(a3 + 44);
+  *(a2 + 28) = v3;
+  *(a2 + 12) = v4;
+  result = *(a3 + 92);
+  v6 = *(a3 + 76);
+  v7 = *(a3 + 60);
+  *(a2 + 108) = *(a3 + 108);
+  *(a2 + 92) = result;
+  *(a2 + 76) = v6;
+  *(a2 + 60) = v7;
+  return result;
+}
+
+//----- (00000000009ABEB4) ----------------------------------------------------
+__int64 __fastcall Databind::DefaultObjectTypeTraits<wendelstein::DecelerationComponent>::destroy(
+        __int64 a1,
+        __int64 a2)
+{
+  __int64 result; // x0
+
+  if ( a2 )
+    return (*(*a2 + 120LL))(a2);
+  return result;
+}
+
+//----- (00000000009DE7E8) ----------------------------------------------------
+long double Databind::DefaultObjectTypeTraits<wendelstein::DecelerationComponent>::construct()
+{
+  __int64 v0; // x0
+
+  v0 = ___Znwm(0x78u);
+  *v0 = 0u;
+  *(v0 + 16) = 0u;
+  *(v0 + 8) = 1;
+  *v0 = off_D34AB8;
+  *(v0 + 16) = 0;
+  *(v0 + 20) = 1065353216;
+  *(v0 + 32) = 0u;
+  *(v0 + 48) = 0u;
+  *(v0 + 64) = 0u;
+  *(v0 + 80) = 0u;
+  *(v0 + 96) = 0u;
+  *(v0 + 24) = 0u;
+  *(v0 + 40) = 0u;
+  *(v0 + 56) = 0u;
+  *(v0 + 112) = 0;
+  *(v0 + 12) = 0;
+  *(v0 + 72) = 0;
+  *(v0 + 92) = 0;
+  *(v0 + 100) = 0;
+  *(v0 + 76) = xmmword_B99DD0;
+  *(v0 + 108) = 0;
+  return *&xmmword_B99DD0;
+}
+// B99DD0: using guessed type __int128 xmmword_B99DD0;
+// D34AB8: using guessed type __int64 (__fastcall *off_D34AB8[3])(wendelstein::DecelerationComponent *__hidden this);

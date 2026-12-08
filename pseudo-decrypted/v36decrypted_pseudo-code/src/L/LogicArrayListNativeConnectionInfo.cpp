@@ -1,0 +1,16 @@
+//
+// Group: LogicArrayListNativeConnectionInfo
+// Total functions: 1
+//
+
+//----- (00000000009EB1D8) ----------------------------------------------------
+void __fastcall LogicArrayList<NativeConnectionInfo *>::~LogicArrayList(__int64 a1)
+{
+  void *v2; // x0
+
+  v2 = *a1;
+  if ( v2 )
+    ___ZdaPv(v2);
+  *a1 = 0;
+  *(a1 + 8) = 0;
+}

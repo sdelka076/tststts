@@ -49,4 +49,11 @@ impl ScFile {
     pub fn tell(&self) -> usize {
         self.pos
     }
+
+    pub fn validate_signature(&self) -> bool {
+        if self.data.len() < 4 {
+            return false;
+        }
+        self.data[0] == b'S' && self.data[1] == b'i' && self.data[2] == b'g' && self.data[3] == b':'
+    }
 }
