@@ -49,6 +49,110 @@ add_library(${PROJECT_NAME} SHARED
         # Клиентские глобальные настройки (для TexturePreview)
         logic/LogicClientGlobals.cpp
 
+        # Игровая логика (запуск, GameStateManager, OfflineGameRuntime и т.д.)
+        game/OfflineGameRuntime.cpp
+        game/BattleScreen.cpp
+        game/EventCatalog.cpp
+        game/EventSelectionScreen.cpp
+        game/HeroScreens.cpp
+        game/HeroSelection.cpp
+        game/LogicGemOffer.cpp
+        game/PopupCatalogsAndCanvas.cpp
+        game/PopupsGatcha.cpp
+        game/PopupsProgressionAndShop.cpp
+        game/PopupsSocialAndModes.cpp
+        game/UIButtonAnimations.cpp
+
+        # Данные клиента (LOGIC)
+        logic/LogicAccessoryData.cpp
+        logic/LogicAchievementData.cpp
+        logic/LogicAllianceBadgeData.cpp
+        logic/LogicAllianceRoleData.cpp
+        logic/LogicAnimationData.cpp
+        logic/LogicAreaEffectData.cpp
+        logic/LogicBillingPackagesData.cpp
+        logic/LogicBossData.cpp
+        logic/LogicCampaignData.cpp
+        logic/LogicCardData.cpp
+        logic/LogicCarryableData.cpp
+        logic/LogicChallengeData.cpp
+        logic/LogicCharacterData.cpp
+        logic/LogicClientAvatar.cpp
+        logic/LogicClientHome.cpp
+        logic/LogicColorGradientData.cpp
+        logic/LogicConfData.cpp
+        logic/LogicDailyData.cpp
+        logic/LogicDailyOffer.cpp
+        logic/LogicData.cpp
+        logic/LogicDataTable.cpp
+        logic/LogicDataTables.cpp
+        logic/LogicEffectData.cpp
+        logic/LogicEmoteBundleData.cpp
+        logic/LogicEmoteData.cpp
+        logic/LogicFaceData.cpp
+        logic/LogicGameModeVariationData.cpp
+        logic/LogicGatchaBoxItem.cpp
+        logic/LogicGemBundleData.cpp
+        logic/LogicGemPackItem.cpp
+        logic/LogicHealthBarData.cpp
+        logic/LogicHeroUpgrades.cpp
+        logic/LogicHintData.cpp
+        logic/LogicItemClient.cpp
+        logic/LogicItemData.cpp
+        logic/LogicItemServer.cpp
+        logic/LogicLinkData.cpp
+        logic/LogicLocalNotificationData.cpp
+        logic/LogicLocaleData.cpp
+        logic/LogicLocationData.cpp
+        logic/LogicLocationThemeData.cpp
+        logic/LogicMapCSVRow.cpp
+        logic/LogicMappedCSVTable.cpp
+        logic/LogicMilestone.cpp
+        logic/LogicMilestoneProgress.cpp
+        logic/LogicMusicData.cpp
+        logic/LogicNameColorData.cpp
+        logic/LogicOffer.cpp
+        logic/LogicOfferBundle.cpp
+        logic/LogicParticleEmitterData.cpp
+        logic/LogicPinData.cpp
+        logic/LogicPlayerRankedSeasonData.cpp
+        logic/LogicPlayerRewardData.cpp
+        logic/LogicPlayerThumbnailData.cpp
+        logic/LogicProjectileData.cpp
+        logic/LogicRankRewardConfig.cpp
+        logic/LogicRankedLocationData.cpp
+        logic/LogicRankedRankData.cpp
+        logic/LogicRankedSeason.cpp
+        logic/LogicRegionData.cpp
+        logic/LogicResourceBundle.cpp
+        logic/LogicResourceData.cpp
+        logic/LogicResources.cpp
+        logic/LogicRewardConfig.cpp
+        logic/LogicRewards.cpp
+        logic/LogicSeasonalSkinSectionData.cpp
+        logic/LogicSelectStarPowerCommand.cpp
+        logic/LogicSetPlayerAgeCommand.cpp
+        logic/LogicSetPlayerNameColorCommand.cpp
+        logic/LogicSetPlayerThumbnailCommand.cpp
+        logic/LogicSetSupportedCreatorCommand.cpp
+        logic/LogicShopItemData.cpp
+        logic/LogicSkillData.cpp
+        logic/LogicSkinCampaignData.cpp
+        logic/LogicSkinConfData.cpp
+        logic/LogicSkinData.cpp
+        logic/LogicSkinRarityData.cpp
+        logic/LogicSoundData.cpp
+        logic/LogicStringTable.cpp
+        logic/LogicStringUtil.cpp
+        logic/LogicTeamMemberElement.cpp
+        logic/LogicThemeData.cpp
+        logic/LogicTile.cpp
+        logic/LogicTileData.cpp
+        logic/LogicTileMap.cpp
+        logic/LogicTileMetadata.cpp
+        logic/LogicTutorialStepData.cpp
+        logic/LogicXpLevelData.cpp
+
         # Работа с файлами .sc / .glb / .csv и т.д.
         filesystem/scFile.cpp
         filesystem/scMemoryHandle.cpp
@@ -94,6 +198,7 @@ target_compile_options(${PROJECT_NAME} PRIVATE $<$<CONFIG:Debug>:-O2>)
 
 target_include_directories(${PROJECT_NAME} PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}
+        ${CMAKE_CURRENT_SOURCE_DIR}/battle
         ${CMAKE_CURRENT_SOURCE_DIR}/filesystem
         ${CMAKE_CURRENT_SOURCE_DIR}/logic
         ${CMAKE_CURRENT_SOURCE_DIR}/resources/swf
