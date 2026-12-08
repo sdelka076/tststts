@@ -1,0 +1,78 @@
+name: Build BrawlClientv36 APK
+
+on:
+  push:
+    branches:
+      - '**'
+  workflow_dispatch:
+
+jobs:
+  build:
+    if: "!contains(github.event.head_commit.message, '[skip-apk]')"
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Cache MediaFire assets archive
+        uses: actions/cache@v4
+        with:
+          path: /tmp/mediafire-cache
+          key: mediafire-assets-rox3liy4o7yd6jc-v1
+
+      - name: Cache CMake native build (.cxx)
+        uses: actions/cache@v4
+        with:
+          path: app/.cxx
+          key: cmake-cxx-${{ runner.os }}-${{ hashFiles('app/src/main/cpp/CMakeLists.txt') }}
+          restore-keys: |
+            cmake-cxx-${{ runner.os }}-
+
+      - name: Download and unpack BrawlClientv36 assets
+        run: python3 scripts/download_assets.py
+        continue-on-error: true
+
+      - name: Accept Android SDK licenses
+        run: |
+          if [ -x "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" ]; then
+            yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          fi
+
+      - name: Build Debug APK
+        run: |
+          set -o pipefail
+          chmod +x gradlew
+          if ! ./gradlew :app:assembleDebug --no-daemon -Dorg.gradle.jvmargs="-Xmx4096m -Dfile.encoding=UTF-8" 2>&1 | tee /tmp/gradle-build.log; then
+            python3 - <<'PY'
+          with open('/tmp/gradle-build.log', 'r', encoding='utf-8', errors='replace') as f:
+              lines = f.read().splitlines()
+          err_lines = [l for l in lines if ('error:' in l.lower() or 'exception' in l.lower() or 'failed' in l.lower())][-25:]
+          tail = err_lines if err_lines else lines[-30:]
+          msg = '%0A'.join(l.replace('%', '%25').replace('\r', '') for l in tail)[:3500]
+          print(f"::error title=GRADLE_BUILD_ERROR::{msg}", flush=True)
+          PY
+            exit 1
+          fi
+
+      - name: Prepare APK artifact
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk BrawlClientv36-debug.apk
+          ls -lh BrawlClientv36-debug.apk
+
+      - name: Upload GitHub Actions Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: BrawlClientv36-debug-apk
+          path: BrawlClientv36-debug.apk
+          retention-days: 14
