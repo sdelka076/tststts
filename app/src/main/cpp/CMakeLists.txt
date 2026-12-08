@@ -63,6 +63,30 @@ add_library(${PROJECT_NAME} SHARED
         game/PopupsSocialAndModes.cpp
         game/UIButtonAnimations.cpp
 
+        # Битва (BattleModeUI, OriginalBattleAssets, LobbyCharacterRenderer и т.д.)
+        battle/BattleAttackSystem.cpp
+        battle/BattleEndPopup.cpp
+        battle/BattleIntro.cpp
+        battle/BattleModeUI.cpp
+        battle/BattleSceneCamera.cpp
+        battle/BattleSceneRenderer.cpp
+        battle/CharacterIndicators.cpp
+        battle/CombatHUD.cpp
+        battle/HeroRotation.cpp
+        battle/ImpostorRenderer.cpp
+        battle/Item.cpp
+        battle/LobbyCharacterRenderer.cpp
+        battle/LogicTileCollision.cpp
+        battle/OriginalBattleAssets.cpp
+        battle/OriginalTileMapRenderer.cpp
+        battle/SCWFileDecoder.cpp
+        battle/SCWSceneRenderer.cpp
+        battle/SCWSkinnedModelRenderer.cpp
+        battle/SCWTextureLoader.cpp
+        battle/SWFMaterialTexture.cpp
+        battle/SceneShadowMap.cpp
+        battle/SkinTexture.cpp
+
         # Данные клиента (LOGIC)
         logic/LogicAccessoryData.cpp
         logic/LogicAchievementData.cpp
