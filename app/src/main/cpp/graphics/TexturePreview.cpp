@@ -99,7 +99,7 @@ float sceneMinY = 0;
 float sceneMaxY = 0;
 Stage stage;
 LoadingScreen activeLoadingScreen;
-LogicClientGlobals clientGlobals;
+titan::LogicClientGlobals clientGlobals;
 std::unique_ptr<titan::GameStateManager> gameStateManager;
 std::future<bool> pendingGameStateStart;
 bool gameStateStartLaunched = false;
