@@ -1,4 +1,7 @@
 mod sc_file;
+mod sc_file_impl;
+mod sc_filesystem;
+mod lzma;
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -36,3 +39,7 @@ impl AssetFileSystem {
 }
 
 pub use sc_file::ScFile;
+pub use sc_file_impl::ScFileImpl;
+pub use sc_filesystem::ScFilesystem;
+pub use lzma::ScLZMADecompressFilter;
+pub use lzma::decompress_lzma;
